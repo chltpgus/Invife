@@ -1,5 +1,5 @@
 import type { ApiResult, RequestOptions } from '@/api/instance/types';
-import { linkKakaoIdentity, signInWithKakao } from '@/api/auth';
+import { linkKakaoIdentity, signInAnonymous, signInWithKakao } from '@/api/auth';
 import type { EditorClient } from '@/editor/client';
 import type {
   AppSettings,
@@ -47,6 +47,7 @@ type HostSlice = Pick<
   | 'session'
   | 'appSettings'
   | 'updateAppSettings'
+  | 'signInAnonymous'
   | 'linkKakao'
   | 'signInKakao'
   | 'createClaimTicket'
@@ -81,6 +82,9 @@ export function apiHostMethods(http: Http): HostSlice {
       const response = await http.patch<AppSettings>('/v1/editor/settings', { body: { adsEnabled } });
       if (response.status >= 400 || !('adsEnabled' in response.data)) return failed(response.status, response.data) as AppSettingsResult;
       return { ok: true, settings: response.data };
+    },
+    signInAnonymous(captchaToken) {
+      return signInAnonymous(captchaToken);
     },
     linkKakao(redirectTo) {
       return linkKakaoIdentity(redirectTo);

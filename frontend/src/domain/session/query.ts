@@ -12,6 +12,11 @@ export const useEditorSession = () =>
     queryFn: () => createEditorClient().session(),
   });
 
+export const useSignInAnonymous = () =>
+  useMutation({
+    mutationFn: (captchaToken?: string) => createEditorClient().signInAnonymous(captchaToken),
+  });
+
 export const useLinkKakao = () => {
   const queryClient = useQueryClient();
   return useMutation({

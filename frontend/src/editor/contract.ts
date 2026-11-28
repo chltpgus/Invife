@@ -181,6 +181,9 @@ export type EditorFailure = {
   message?: string;
 };
 
+/** Supabase 익명 로그인. 캡차 실패는 `captcha_failed`, 속도 제한과 그 밖의 실패는 `failed`다. */
+export type AnonymousSignInResult = { ok: true } | { ok: false; code: 'captcha_failed' | 'failed' };
+
 export type KakaoLinkResult = { ok: true; mode: 'linked'; redirected: boolean } | EditorFailure;
 
 export type ClaimTicketResult = { ok: true; ticket: string; expiresAt: string } | EditorFailure;
