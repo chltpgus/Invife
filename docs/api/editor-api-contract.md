@@ -103,7 +103,7 @@ type AppSettings = {
 
 비회원 초안도 이 서버의 초대장 행이다. 브라우저에만 두지 않는다.
 
-1. 프론트가 Supabase JS 로 `signInAnonymously()` 를 호출한다. 실패하면 인라인 오류. 이 API 는 익명 가입에 Turnstile 을 붙이지 않는다(Turnstile 은 하객 공용 채널만). 남용은 IP·사용자당 초안 생성 횟수로 막는다(9절).
+1. 프론트가 Supabase JS 로 `signInAnonymously({ options: { captchaToken } })` 를 호출한다. 익명 가입의 Turnstile 은 Supabase Auth 내장 CAPTCHA 가 맡는다. 실패하면 Supabase 가 `400 captcha_failed` 를 준다(이 API 의 오류 코드가 아니다). 이 API 는 별도 토큰·헤더·오류 코드를 두지 않는다. 사이트 키(`NEXT_PUBLIC_TURNSTILE_SITE_KEY`)가 없으면 위젯과 `captchaToken` 을 생략한다. 실패하면 인라인 오류를 보여 주고 위젯을 다시 그린다(토큰은 한 번만 쓸 수 있다). 남용은 IP·사용자당 초안 생성 횟수로도 막는다(9절).
 2. 성공하면 Supabase 가 익명 사용자와 세션을 준다. 에디터 API 에 보내는 토큰은 그 세션의 `access_token` 이다. `Authorization: Bearer <access_token>`. 클레임 `role` 은 `authenticated`, `is_anonymous` 는 true 다. 만료되면 프론트가 Supabase 세션을 갱신해 새 access token 을 같은 헤더에 넣는다.
 3. `POST /v1/editor/invitations`(5.1)로 초안을 만든다. 소유자는 그 익명 사용자다. `201` 의 `invitation.id` 와 `etag` 를 보관한다.
 4. 이후 편집은 `PATCH /v1/editor/invitations/:id`(5.3)다. 같은 Bearer 와 `If-Match: <직전 etag>` 를 보낸다. 응답 `etag` 가 다음 `If-Match` 다.
@@ -606,22 +606,43 @@ type PublicRsvpRow = {
 
 ## 9. 보관 · 알림 · 상한
 
-매일 03:00 KST (`npm run job:retention`, 운영에서는 `pg_cron` 이 같은 SQL 을 호출).
+매일 03:00 KST. 운영에서는 `npm run job:retention` 또는 `JOBS_IN_PROCESS=true` 를 쓴다. SQL 만 부르면(`pg_cron` 이 `public.run_retention` 만 호출) R2 삭제·정적 페이지 내리기·발송이 빠진다. `npm run job:retention:dry-run`(또는 `RETENTION_DRY_RUN=true`) 은 같은 SQL 을 트랜잭션 안에서 돌리고 롤백한다. 무엇을 안내·퍼지·삭제할지 JSON 으로만 보여 주고, DB·저장소·발송은 건드리지 않는다.
 
 | 시점 | 동작 |
 |---|---|
 | 퍼지 7일 전 (설정 `purge_notice_lead_days`) | `host_notices` 행(대시보드 배너) + `notice_outbox` 행. `purge_notice_sent_at` |
-| 예식일 + 30일 (KST 자정, `purge_delay_days`) | 사진·받는 사람·응답·폐기 토큰 삭제, R2 prefix 삭제, `purged_at` |
+| 예식일 + 30일 (KST 자정, `purge_delay_days`) | 사진·받는 사람·응답·폐기 토큰 삭제, R2 prefix 삭제, `purged_at`. 퍼지된 발행 초대장은 `static_rebuilds` 에 `unpublish` 를 한 번 넣는다(8.1) |
 | 사용자가 삭제한 뒤 24시간 | 초대장 행까지 삭제 |
 | 익명 사용자 생성 후 30일, 발행 이력이 없음 | `auth.users` 와 초안 삭제 |
 
-퍼지에 **연락처·계좌·이름을 포함할지는 미정**이다. 설정으로 둔다. 기본값은 둘 다 포함하지 않는다(`purge_include_host_contact`, `purge_include_accounts` = false). 초대장 행(이름·날짜·인사말)은 남겨 끝난 행사 화면을 만들 수 있게 한다.
+호스트·혼주 연락처와 계좌번호는 일부러 지우지 않는다(2026-11-28 제품 결정). 퍼지 대상은 사진·받는 사람·RSVP 응답·회수 토큰이다. `purge_include_host_contact`·`purge_include_accounts` 는 false 로 둔다. 초대장 행(이름·날짜·인사말)은 남겨 끝난 행사 화면을 만들 수 있게 한다.
 
 알림 채널도 설정이다. 기본 `dashboard,kakao_email`. 카카오 계정 이메일은 비즈앱이 없으면 오지 않는다. 아웃박스는 쌓이되, `KAKAO_EMAIL_WEBHOOK` 이 없으면 보내지 않고 상태만 `skipped` 로 남긴다. 채널을 `dashboard` 만으로 바꿀 수 있다.
 
 `GET /v1/editor/notices` → `{ "notices": [{ "id", "invitationId", "kind": "purge_soon", "purgeAt", "message" }] }`
 
 지출 상한은 `spend_cap_cents`(비우면 상한 없음)와 월간 카운터다. 상한에 닿으면 초안 생성·사진 presign 이 `503 spend_cap`. 클라우드 콘솔의 Supabase Spend Cap·R2 알림은 따로 켜야 한다(체크리스트). 이 카운터는 그 대시보드를 대신하지 않는다.
+
+50·80·100% 에 닿으면 `budget_alerts` 에 한 번씩 쌓이고, `npm run job:budget`(또는 보관 작업 끝, 서버 안 작업)이 `BUDGET_ALERT_WEBHOOK` 으로 한 번 보낸다. 비우면 로그만 남기고 `skipped` 다. 수신 URL 은 배포 때 받는다. 요청은 평범한 `POST`, `Content-Type: application/json`, 인증 헤더 없음이다(URL 자체가 비밀). 2xx 면 `sent`, 그 밖이거나 실패하면 `failed` 다. 금액은 모두 센트(`spend_cap_cents` 와 같은 단위)다.
+
+```json
+{
+  "kind": "budget_alert",
+  "month": "2026-11",
+  "thresholdPct": 80,
+  "percentUsed": 83,
+  "estimatedCents": 83,
+  "capCents": 100,
+  "blocked": false,
+  "timestamp": "2026-11-28T10:00:00.000Z",
+  "alertCreatedAt": "2026-11-28T09:58:12.431Z",
+  "text": "[Invife] 2026-11 예상 비용이 지출 상한의 80%에 닿았어요\n..."
+}
+```
+
+`thresholdPct` 는 넘은 단계(50·80·100), `percentUsed` 는 실제 비율(내림, 상한이 없으면 `null`), `estimatedCents` 는 이번 달 추정 비용, `capCents` 는 상한, `blocked` 가 `true` 면 초안 생성·사진 업로드가 `503 spend_cap` 이다. `timestamp` 는 보낸 시각, `alertCreatedAt` 은 알림이 쌓인 시각(둘 다 ISO 8601 UTC)이다. `text` 는 Slack 처럼 `text` 필드를 쓰는 수신처를 위한 사람이 읽는 요약이다.
+
+`GET /v1/editor/admin/usage` → `{ "usage": { "month", "drafts", "photoBytes", "rsvpSubmits", "estimatedCents", "capCents", "blocked", "alerts": [{ "thresholdPct", "status", "createdAt" }] } }`. 어드민만. 그 외는 `403 forbidden`, `reason: "admin_required"`.
 
 횟수 제한(기본값, 설정으로 조정):
 
@@ -630,6 +651,7 @@ type PublicRsvpRow = {
 | 초안 생성 | 사용자 20회/시간, IP 60회/시간 |
 | 사진 presign | 사용자 60회/시간 |
 | claim 티켓 | 사용자 10회/시간 |
+| 받는 사람 추가·링크 다시 만들기 | 사용자 60회/시간 |
 | 하객 RSVP | 하객 계약·백엔드 README 의 값 |
 
 ## 10. 하객 RSVP 와의 경계
@@ -649,7 +671,7 @@ type PublicRsvpRow = {
 - 정적 지도 프록시, OG 이미지 렌더(프론트 `generate-og`)
 - 호스트별 deploy hook 호출. 재생성 신호는 `staticRebuild` 와 `GET /v1/rebuilds` 다(8.1). HTML 생성은 프론트 빌드가 한다
 - 공용 RSVP 토큰 재발급, 응답 CSV, 신랑측·신부측 집계, 방명록
-- 실카카오 메일 발송(아웃박스 + 웹훅 자리만)
+- 실제 안내 발송(아웃박스 + Notifier 웹훅 자리만, 채널 미정)
 
 ## 12. 프론트와 맞춘 것
 
@@ -670,5 +692,6 @@ type PublicRsvpRow = {
 15. 설정 화면은 `GET/PATCH /v1/editor/invitations/:id/settings` 다. RSVP 끄기, 공용 RSVP 링크 끄기, 슬러그 변경은 `not_supported` 다. 마감만 작업 문서에 저장하고, 하객 화면은 `apply` 다음에 바뀐다.
 16. 광고 스위치는 `PATCH /v1/editor/settings` 이고 어드민만 된다. `showAds` 식은 세션과 같다.
 17. RSVP 집계의 `byChannel` 키는 `personal`, `invite`, `rsvp_link` 다. `totals` 는 그 합이다. 미응답은 폐기되지 않은 명단만 센다.
+18. 비회원 초안: Turnstile 은 가입 한 번(Supabase Auth). 초안 생성 요청에는 토큰이 없다.
 
 자유 크롭 UI 는 없다. 초점은 사진마다 저장하고, 크롭은 전체 프레임이다. `givenName` 발행 필수는 소유자 결정 전까지 지금 규칙(비어 있으면 거절)을 유지한다. 사진 최대 장수가 editor-spec 과 다른 곳은 프론트의 후속 diff 를 기다린다. 그 전까지 이 문서가 구현 기준이다.
