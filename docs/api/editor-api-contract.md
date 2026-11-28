@@ -13,12 +13,19 @@
 
 | 항목 | 값 |
 |---|---|
-| 인증 | `Authorization: Bearer <Supabase access token>` |
+| 인증 | `Authorization: Bearer <Supabase access token>` (에디터·업로드 등. 공개 JSON·하객 RSVP·`/health` 는 아래) |
 | 본문 | `Content-Type: application/json` (업로드 PUT 제외) |
 | 성공 시각 | ISO 8601 UTC (`updatedAt` 등) |
 | 식별자 | 초대장 `id` 는 UUID. 공개 주소는 `slug` |
 
 익명 로그인으로 만든 사용자도 JWT 역할은 `authenticated` 다. 익명 여부는 `is_anonymous` 클레임으로만 가른다. 어드민은 `app_metadata.role = 'admin'` 만 본다. `user_metadata` 는 사용자가 바꿀 수 있으므로 권한에 쓰지 않는다.
+
+에디터 Bearer 토큰 검증은 헤더 `alg` 로 가른다. `HS256`(레거시)은 `SUPABASE_JWT_SECRET` 으로 검증하고, 시크릿이 비어 있으면 거절한다. `ES256`·`RS256` 은 `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`(또는 `SUPABASE_JWKS_URL`)에서 `kid` 로 고른 공개 키로 검증한다. `kid` 가 없거나 모르는 키면 `401 unauthorized`. JWKS 는 10분 캐시하고, 모르는 `kid` 가 오면 30초 간격 이내로만 다시 받는다. 그 밖의 `alg` 도 `401` 이다. 비대칭 signing key 로 바꾸기 전에 `SUPABASE_URL` 을 넣어 둔다.
+
+살아 있음·준비됨(인증 없음, 비밀·버전은 주지 않음):
+
+- `GET /health` → 항상 `200 { "status": "ok" }`. DB 를 보지 않는다(liveness).
+- `GET /health/ready` → DB 에 `select 1` 이 2초 안에 되면 `200 { "status": "ok", "checks": { "database": "ok" } }`, 아니면 `503 { "status": "unavailable", "checks": { "database": "fail" } }`. `Cache-Control: no-store`.
 
 초대장 한 건을 읽거나 쓰면 응답 헤더 `ETag: "<etag>"` 와 본문 `etag` 를 같이 준다. `etag` 는 사용자가 고칠 수 있는 내용만으로 만든 SHA-256 이다. 본문 필드, 사진 순서·포커스·크롭·필터, 사진 추가·삭제가 들어간다. 사진 변환 상태, 변종 URL, LQIP 처럼 서버만 바꾸는 값은 빠진다. 그래서 변환이 끝나도 `etag` 는 그대로다. 목록의 각 항목도 같은 `etag` 를 가진다. 409 도 헤더와 본문 `etag`·`invitation` 을 준다. 다음 자동 저장의 `If-Match` 는 가장 최근에 받은 `etag` 다. 따옴표 있는 헤더 값과 본문 값 둘 다 받는다. `updatedAt` 은 저장 시각이고 `etag` 와 다르다.
 
@@ -41,10 +48,10 @@ type ApiError = {
 | 401 | `unauthorized` | 토큰 없음·만료·서명 불일치 |
 | 403 | `forbidden` | 소유자가 아님, 익명이 발행·명단·설정을 시도(`reason: "login_required"`), 광고 스위치를 어드민이 아닌 사용자가 시도(`reason: "admin_required"`) |
 | 403 | `claim_invalid` | 이전 티켓이 없거나 만료·사용됨 |
-| 404 | `not_found` | 없는 초대장, 남의 초대장(존재 여부를 숨김) |
+| 404 | `not_found` | 없는 초대장, 남의 초대장(존재 여부를 숨김), 없는 경로·허용하지 않는 메서드(예전에는 프레임워크 404 가 503 `unavailable` 로 나왔다) |
 | 409 | `conflict` | 자동 저장 `If-Match` 가 서버의 현재 `etag` 와 다름. 본문에 현재 `invitation` 과 `etag` |
 | 429 | `rate_limited` | `Retry-After` 초. 본문 `retryAfter` 도 같음 |
-| 503 | `unavailable` | DB 장애 |
+| 503 | `unavailable` | DB 장애, `/health/ready` 실패 |
 | 503 | `spend_cap` | 지출 상한. 사진 업로드·초안 생성만 막는다. RSVP 는 막지 않는다 |
 
 `409 conflict` 는 오류와 함께 서버의 현재 문서를 준다. 클라이언트가 「최신 내용 불러오기」에 쓴다.
@@ -475,8 +482,9 @@ R2 가 설정돼 있으면 `uploadUrl` 은 버킷 PUT 서명 URL 이다. 없으�
 1. EXIF 방향으로 돌리고 위치 등 메타데이터를 제거한다. 필터·크롭 전의 마스터를 `master.webp` 로 남긴다.
 2. `crop`(0–1)으로 자른 뒤 색감 필터를 입힌다. `original` 그대로, `warm` 은 따뜻한 톤, `mono` 는 흑백. 필터는 사진마다다.
 3. WebP 를 만든다. 너비 800, 1200, 1600(원본보다 키우지 않음), 썸네일 너비 400, LQIP(아주 작은 data URL).
-4. 키는 `inv/{invitationId}/{photoId}/w800.webp` 같은 **상대 키**다. 하객 `src` 와 같다. 썸네일 키는 공개 JSON 에 넣지 않고 에디터에만 준다.
-5. 브라우저가 올린 원본 키는 성공 뒤에 지운다. 마스터는 다시 크롭·필터할 때 쓴다.
+4. 키는 `inv/{invitationId}/{photoId}/w800.webp` 같은 **상대 키**다. 하객 `src` 는 `w800`·`w1200`·`w1600` 이고, 썸네일 `thumb.webp` 는 공개 JSON 에 넣지 않고 에디터에만 준다. `w400` 은 없다.
+5. 브라우저가 올린 원본 키는 성공 뒤에 지운다. 마스터(`master.webp`)는 다시 크롭·필터할 때 쓰며 공개하지 않는다.
+6. 로컬 개발(R2 없음, `NODE_ENV` 가 `production` 이 아님, `SERVE_LOCAL_MEDIA` 가 `false` 가 아님)에서는 이 서버가 `GET /inv/{invitationId}/{photoId}/{w800|w1200|w1600|thumb}.webp` 로 `DATA_DIR` 의 그 파일을 준다(인증 없음). `original` 과 `master.webp`, 그 밖의 이름은 `404 not_found`. 경로 이탈은 차단한다. 프론트는 `NEXT_PUBLIC_R2_BASE_URL` 을 이 서버 주소로 두면 상대 키가 그대로 열린다. 운영·R2 에서는 이 경로가 없고 CDN 이 같은 키를 연다.
 
 HEIC 는 서버 libvips 가 HEIF 를 열 수 있을 때만 된다. 열지 못하면 그 사진만 `failed` 가 된다.
 
@@ -582,9 +590,9 @@ type PublicRsvpRow = {
 
 `GET /v1/invitations` → `{ "slug": string }[]` (발행 중이고 아직 퍼지하지 않은 것만)
 
-`GET /v1/invitations/:slug` → `200 Invitation` 또는 `404`.
+`GET /v1/invitations/:slug` → `200 Invitation` 또는 `404 not_found`.
 
-이 두 경로는 인증이 없다. 프론트 `createApiGuestDataSource` 가 헤더 없이 부른다. 본문은 발행 시점의 스냅샷이라, 자동 저장만으로는 바뀌지 않는다.
+이 두 경로는 **토큰 없이** 열린다. `Authorization` 헤더가 없어도 된다. 프론트 `createApiGuestDataSource` 와 재생성 워커가 헤더 없이 부른다. 본문은 발행 시점의 스냅샷이라, 자동 저장만으로는 바뀌지 않는다.
 
 `Cache-Control: public, max-age=60, stale-while-revalidate=86400`. CDN 이 이 값을 따르면 DB 가 잠깐 죽어도 직전 JSON 을 줄 수 있다. 정적 HTML 로 이미 구워진 페이지는 API 가 죽어도 그대로다. RSVP 만 `503` 이 될 수 있다.
 
@@ -595,14 +603,17 @@ type PublicRsvpRow = {
 브라우저는 배포 비밀을 갖지 않는다. 발행 응답의 `staticRebuild` 는 화면 안내용이고, 실제 재생성은 빌드 워커가 한다.
 
 1. `STATIC_REBUILD_TOKEN` 을 이 서버와 워커에만 둔다. 비어 있으면 아래 경로는 `404 not_found`.
-2. `GET /v1/rebuilds?limit=50` 헤더 `Authorization: Bearer <STATIC_REBUILD_TOKEN>`. 토큰이 다르면 `401 unauthorized`. `200 { "rebuilds": Array<StaticRebuild & { createdAt: string }> }`. 아직 ack 하지 않은 것만, 오래된 순이다.
-3. 각 항목:
-   - `publish`, `apply`: `GET documentPath`(인증 없음)로 공개 JSON 을 받아 `pagePath` 의 `index.html` 을 다시 쓴다. ISR 호스트라면 `pagePath` 를 `revalidatePath` 에 넘긴다.
-   - `unpublish`, `delete`: 그 `pagePath` 를 정적 출력에서 뺀다. 다음 전체 내보내기는 `GET /v1/invitations` 에 슬러그가 없으면 그 페이지를 만들지 않는다.
-4. `POST /v1/rebuilds/ack` `{ "ids": ["..."] }` 같은 Bearer. `200 { "acked": number }`. 워커가 파일을 쓴 뒤에 호출한다. 호출 전에는 큐에 남는다.
-5. 게스트 요청 경로에서 DB 를 읽지 않는다. 그래서 DB 장애 중에도 마지막 HTML 이 보인다.
+2. `GET /v1/rebuilds?limit=`(1–100, 로컬 워커는 100) 헤더 `Authorization: Bearer <STATIC_REBUILD_TOKEN>`. 토큰이 다르면 `401 unauthorized`. `200 { "rebuilds": Array<StaticRebuild & { createdAt: string }> }`. 아직 ack 하지 않은 것만, 오래된 순이다.
+3. 각 항목을 적용한다.
+   - `unpublish`, `delete`: `{출력 폴더}{pagePath}` 를 바로 지운다. `pagePath` 는 정확히 `/i/{slug}/` 이고, `slug` 는 초대장 제약(`^[A-Za-z0-9_-]{10,16}$`)을 통과해야 한다.
+   - `publish`, `apply`: `GET documentPath`(인증 없음, `/v1/invitations/{slug}`)가 열리는지 확인한다. 그 사이 발행 취소됐으면 빌드가 목록에서 빼므로 막지 않는다.
+4. 그다음 `GET /v1/invitations`(인증 없음)로 공개 목록을 본다.
+   - 목록이 비어 있으면 프론트 빌드(`next build`, `output: 'export'`)가 0 slug 에서 실패하므로 **명령을 건너뛰고 아래 ack 를 한다**.
+   - slug 가 있으면 배치마다 **한 번** 프론트 빌드를 돌린다. 로컬 워커(`npm run worker:rebuild`) 기본은 `REBUILD_CWD`(기본 `../frontend`)에서 `npm run build` 이고, 환경은 `NEXT_PUBLIC_DATA_SOURCE=api`, `NEXT_PUBLIC_API_BASE_URL={API}`, `NEXT_PUBLIC_R2_BASE_URL={API}`(이미 있으면 그 값)다. 빌드는 목록의 slug 마다 `GET /v1/invitations/{slug}` 를 받아 `out/i/{slug}/` 를 만든다. ISR 호스트라면 바뀐 `pagePath` 만 `revalidatePath` 해도 된다. `REBUILD_COMMAND=none` 이면 지우기와 ack 만 한다.
+5. 빌드가 성공하거나, 빈 목록으로 건너뛰었으면 `POST /v1/rebuilds/ack` `{ "ids": ["..."] }` 같은 Bearer. `200 { "acked": number }`. **빌드가 실패하면 ack 하지 않아** 다음 폴링에서 다시 한다. 호출 전에는 큐에 남는다.
+6. 게스트 요청 경로에서 DB 를 읽지 않는다. 그래서 DB 장애 중에도 마지막 HTML 이 보인다.
 
-워커가 전체 `next build` 를 다시 돌려도 된다. 큐는 바뀐 슬러그만 골라 굽기 위한 것이다. 호스트별 deploy hook URL 은 이 서버가 호출하지 않는다. 호스팅이 정해지면 워커가 그 hook 을 치면 된다.
+큐는 바뀐 슬러그를 알리기 위한 것이다. 호스트별 deploy hook URL 은 이 서버가 호출하지 않는다. 호스팅이 정해지면 워커가 그 hook 을 치면 된다.
 
 ## 9. 보관 · 알림 · 상한
 
