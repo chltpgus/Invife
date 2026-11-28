@@ -11,9 +11,15 @@ export type Config = {
   notify: {
     /** 삭제 안내(카카오 계정 이메일 등) 발송 웹훅. 비우면 로그만 남기고 outbox 는 skipped */
     hostEmailWebhook: string;
-    /** 운영 예산 알림 웹훅. 비우면 로그만 */
+    /** 운영 예산 알림 웹훅(평범한 JSON POST, 본문은 jobs/budget.ts 의 BudgetAlertPayload). 비우면 로그만. URL 은 배포 때 받는다. */
     budgetAlertWebhook: string;
   };
+  /**
+   * 호스트 연락처(전화번호)와 계좌번호는 행사 30일 뒤에도 자동으로 지우지 않는다.
+   * 2026-11-28 제품 결정이다. TODO 가 아니다. 서버 설정에는 이 스위치가 없고
+   * DB 의 private.app_settings.purge_include_host_contact / purge_include_accounts 는 항상 false 여야 한다.
+   * 30일 뒤에 지우는 것은 사진·받는 사람 명단·RSVP 응답·회수된 토큰뿐이다.
+   */
   jobs: {
     /** true 면 이 서버 프로세스가 보관 작업·예산 알림을 직접 돈다 */
     inProcess: boolean;

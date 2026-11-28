@@ -75,10 +75,10 @@ npm run dev
 | `ADMIN_DATABASE_URL` | 마이그레이션·시드·보관 작업의 슈퍼유저 |
 | `SUPABASE_JWT_SECRET` | Auth 가 서명하는 access token 검증 |
 | `INVIFE_LINK_SECRET` | 개인·공용 RSVP 토큰 HMAC. DB에는 SHA-256만 저장 |
-| `TURNSTILE_SECRET_KEY` | 비우면 로컬에서 검사를 생략. 운영에서는 필수 |
+| `TURNSTILE_SECRET_KEY` | 하객 공용 초대장·공용 RSVP 링크의 첫 제출 검증. 비우면 로컬에서 검사를 생략. 운영에서는 필수. 비회원 초안은 이 서버가 아니라 Supabase Auth CAPTCHA 가 맡는다 |
 | `R2_*` | 넷이 모두 있으면 서명 URL. 아니면 `PUT /v1/editor/uploads/:token` |
 | `KAKAO_EMAIL_WEBHOOK` | 호스트 삭제 안내 발송 웹훅. 비우면 로그만 남기고 outbox는 `skipped`. 채널은 미정 |
-| `BUDGET_ALERT_WEBHOOK` | 운영 예산 알림(50·80·100%) 웹훅. 비우면 로그만 남기고 `skipped` |
+| `BUDGET_ALERT_WEBHOOK` | 운영 예산 알림(50·80·100%) 웹훅. 평범한 JSON POST. 비우면 로그만 남기고 `skipped`. URL 은 배포 때 받는다 |
 | `JOBS_IN_PROCESS` | `true`면 이 서버가 보관 작업·예산 알림을 직접 돈다. 기본 `false`(외부 cron) |
 | `RETENTION_HOUR_KST` | 서버 안 보관 작업 시각. 기본 3 |
 | `RETENTION_DRY_RUN` | `true`면 보관 작업을 롤백 모드로만 돈다. 아무것도 지우지 않는다 |
@@ -135,8 +135,9 @@ R2가 없으면 파일은 `DATA_DIR` 아래 `inv/{invitationId}/{photoId}/`에 �
 
 - 안내 시각: 삭제 예정일 `purge_delay_days`(기본 30)에서 `purge_notice_lead_days`(기본 7)일 전. 이미 지났어도 한 번은 안내한 뒤 지운다.
 - 기본으로 사진·하객 응답·수신자·회수된 토큰만 지운다.
-- `purge_include_host_contact`, `purge_include_accounts`는 기본 `false`. 연락처·계좌를 지울지는 아직 정해지지 않았다.
+- `purge_include_host_contact`, `purge_include_accounts`는 `false`다(아래 제품 결정).
 - 채널 기본값은 `dashboard`, `kakao_email`. 대시보드 배너(`host_notices`)는 항상 쌓인다. 이메일은 `auth.users.email`이 있고 `KAKAO_EMAIL_WEBHOOK`이 있을 때만 `WebhookNotifier`가 보낸다. 없으면 로그만 남기고 `skipped`. 카카오 계정은 이메일이 없을 수 있다. 실제 채널(이메일 발송 서비스·카카오 알림·인앱만)은 아직 정하지 않았다. 정해지면 `Notifier` 구현만 바꾼다.
+- **호스트·혼주 전화번호와 계좌번호는 일부러 지우지 않는다.** 2026-11-28에 정한 제품 결정이며 TODO가 아니다. 이를 켜는 환경 변수는 없고, `purge_include_host_contact`·`purge_include_accounts`는 `false`로 둔다. 켜려면 새 제품 결정이 먼저다. 30일 뒤에 지우는 것은 사진·받는 사람 명단·RSVP 응답·회수된 토큰이다.
 - 초안이 아닌 초대장의 소프트 삭제는 `hard_delete_after_hours`(기본 24) 뒤에 행을 지운다.
 - 초안만 가진 익명 사용자는 `anon_draft_ttl_days`(기본 30) 뒤에 지운다.
 
@@ -165,11 +166,39 @@ select cron.schedule(
 3. 이 서버의 `SUPABASE_JWT_SECRET` 은 Auth 가 HS256 으로 서명하는 레거시 JWT secret 과 같아야 한다. 비대칭 signing key 만 켠 프로젝트는 이 서버가 검증하지 않는다.
 4. 익명 초안을 잇는 순서와, 이미 가입된 카카오 계정의 claim 티켓은 [`docs/api/editor-api-contract.md`](../docs/api/editor-api-contract.md) 3.2 다.
 
+## 비회원 초안 Turnstile
+
+비회원(익명) 초안의 봇 방어는 **Supabase Auth 내장 CAPTCHA(Cloudflare Turnstile)** 가 맡는다. 이 서버는 익명 가입을 만들지 않고, 브라우저가 Supabase 에 직접 `signInAnonymously()` 를 부르기 때문이다. Supabase 문서는 익명 가입에 CAPTCHA 나 Turnstile 을 켜라고 권한다. Turnstile 토큰은 한 번만 쓸 수 있어서, 이 서버가 첫 초안 생성에서 같은 토큰을 다시 검증하려면 위젯을 한 번 더 풀게 해야 한다. 그 이득이 없어 서버 쪽 검증은 두지 않았다. 이 서버는 지금처럼 사용자·IP당 초안 생성 횟수(20/시간, 60/시간)와 지출 상한으로 막는다.
+
+- 프론트: `supabase.auth.signInAnonymously({ options: { captchaToken } })`. 실패하면 Supabase 가 `400` `captcha_failed` 를 준다(이 서버의 오류 코드가 아니다).
+- 설정: Supabase Dashboard → Authentication → Bot and Abuse Protection → Enable CAPTCHA protection → Turnstile, Secret key 저장. 이 설정은 프로젝트 전체의 가입·로그인에 적용된다.
+- 사이트 키는 프론트의 `NEXT_PUBLIC_TURNSTILE_SITE_KEY`(하객 위젯과 같은 키를 써도 된다). 없으면 위젯을 그리지 않고 `captchaToken` 도 보내지 않는다. 개발에서는 Supabase 쪽 CAPTCHA 를 켜지 않으면 통과한다.
+- Supabase 의 익명 가입 IP 제한은 시간당 30회(기본, 대시보드에서 변경)다.
+
 ## 정적 초대장
 
 발행·반영·발행 취소·삭제는 `static_rebuilds` 에 한 줄 남기고 응답에 `staticRebuild` 를 준다. 워커는 `STATIC_REBUILD_TOKEN` 으로 `GET /v1/rebuilds` 를 보고 공개 JSON 을 받아 `/i/{slug}/index.html` 을 다시 쓴 뒤 `POST /v1/rebuilds/ack` 한다. 하객 HTML 은 DB 를 읽지 않는다. 절차는 제작자 계약 8.1 이다. 보관 작업이 퍼지한 발행 초대장은 공개 JSON 이 404 가 되므로 같은 큐에 `unpublish` 를 한 번 넣는다.
 
-`spend_cap_cents`가 null이면 막지 않는다. 값을 두면 월 추정 비용이 상한 이상일 때 초안 생성과 사진 서명이 `503 spend_cap`이다. RSVP는 막지 않는다. 50/80/100%에서 `budget_alerts`에 한 번씩 남기고, `npm run job:budget`(또는 서버 안 작업)이 `BUDGET_ALERT_WEBHOOK`으로 한 번 보낸다. 어드민은 `GET /v1/editor/admin/usage`로 이번 달 카운터·상한·알림 상태를 본다. 상한·단가는 SQL로 `private.app_settings`의 `spend_cap_cents`, `estimate_cents_per_mb`, `estimate_cents_per_draft`를 바꾼다. 이 카운터는 클라우드 청구서를 대체하지 않는다. Supabase와 R2 결제 알림을 따로 켠다.
+`spend_cap_cents`가 null이면 막지 않는다. 값을 두면 월 추정 비용이 상한 이상일 때 초안 생성과 사진 서명이 `503 spend_cap`이다. RSVP는 막지 않는다. 50/80/100%에서 `budget_alerts`에 한 번씩 남기고, `npm run job:budget`(또는 서버 안 작업)이 `BUDGET_ALERT_WEBHOOK`으로 한 번 보낸다. 수신처 URL은 배포 때 받는다.
+
+`BUDGET_ALERT_WEBHOOK` 요청은 평범한 `POST`, `Content-Type: application/json`, 인증 헤더 없음이다(URL 자체가 비밀). 2xx면 `sent`, 그 밖이거나 실패하면 `failed`다. 금액은 모두 센트(`spend_cap_cents`와 같은 단위)다.
+
+```json
+{
+  "kind": "budget_alert",
+  "month": "2026-11",
+  "thresholdPct": 80,
+  "percentUsed": 83,
+  "estimatedCents": 83,
+  "capCents": 100,
+  "blocked": false,
+  "timestamp": "2026-11-28T10:00:00.000Z",
+  "alertCreatedAt": "2026-11-28T09:58:12.431Z",
+  "text": "[Invife] 2026-11 예상 비용이 지출 상한의 80%에 닿았어요\n..."
+}
+```
+
+`thresholdPct`는 넘은 단계(50·80·100), `percentUsed`는 실제 비율(내림, 상한이 없으면 `null`), `estimatedCents`는 이번 달 추정 비용, `capCents`는 상한, `blocked`가 `true`면 초안 생성·사진 업로드가 `503 spend_cap`이다. `timestamp`는 보낸 시각, `alertCreatedAt`은 알림이 쌓인 시각(둘 다 ISO 8601 UTC)이다. `text`는 Slack처럼 `text` 필드를 쓰는 수신처를 위한 사람이 읽는 요약이다. 어드민은 `GET /v1/editor/admin/usage`로 이번 달 카운터·상한·알림 상태를 본다. 상한·단가는 SQL로 `private.app_settings`의 `spend_cap_cents`, `estimate_cents_per_mb`, `estimate_cents_per_draft`를 바꾼다. 이 카운터는 클라우드 청구서를 대체하지 않는다. Supabase와 R2 결제 알림을 따로 켠다.
 
 ## 테스트
 

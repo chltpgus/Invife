@@ -140,6 +140,38 @@ describe('예산 알림', () => {
     expect(retention).toMatchObject({ dryRun: false, noticed: 0, rebuildsQueued: 0 });
   });
 
+  test('웹훅 본문에는 금액·상한·비율·ISO 시각이 평범한 JSON 으로 실린다', async () => {
+    await admin.query('update private.app_settings set spend_cap_cents = 100, estimate_cents_per_draft = 41 where id = 1');
+    await admin.query('select private.add_usage(1, 0, 0)');
+    await admin.query('select private.add_usage(1, 0, 0)');
+    const calls: Array<{ url: string; contentType: string | null; body: Record<string, unknown> }> = [];
+    const notifier = new WebhookNotifier('https://hooks.example/ops', (async (url: string, init: RequestInit) => {
+      calls.push({ url, contentType: new Headers(init.headers).get('content-type'), body: JSON.parse(String(init.body)) });
+      return new Response(null, { status: 200 });
+    }) as typeof fetch);
+    const sentAt = new Date('2026-11-28T10:00:00.000Z');
+    expect(await dispatchBudgetAlerts(pool, notifier, 20, sentAt)).toEqual({ sent: 2, skipped: 0, failed: 0 });
+    expect(calls.map((call) => call.url)).toEqual(['https://hooks.example/ops', 'https://hooks.example/ops']);
+    expect(calls[0]?.contentType).toBe('application/json');
+    const high = calls[1]?.body as Record<string, unknown>;
+    expect(high).toMatchObject({
+      kind: 'budget_alert',
+      thresholdPct: 80,
+      percentUsed: 82,
+      estimatedCents: 82,
+      capCents: 100,
+      blocked: false,
+      timestamp: '2026-11-28T10:00:00.000Z',
+    });
+    expect(high.month).toMatch(/^\d{4}-\d{2}$/);
+    expect(new Date(String(high.alertCreatedAt)).toISOString()).toBe(high.alertCreatedAt);
+    expect(String(high.text)).toContain('80%');
+    expect(calls[0]?.body).toMatchObject({ thresholdPct: 50, percentUsed: 82 });
+    expect(Object.keys(high).sort()).toEqual(
+      ['alertCreatedAt', 'blocked', 'capCents', 'estimatedCents', 'kind', 'month', 'percentUsed', 'text', 'thresholdPct', 'timestamp'],
+    );
+  });
+
   test('웹훅이 없으면 로그만 남기고 skipped', async () => {
     await admin.query('update private.app_settings set spend_cap_cents = 10, estimate_cents_per_draft = 10 where id = 1');
     await admin.query('select private.add_usage(1, 0, 0)');
@@ -214,6 +246,55 @@ describe('남용 방지', () => {
     await insertUser(admin, host, false);
     const session = await readJson(await app.request('/v1/editor/session', { headers: auth(await accessToken(host)) }));
     expect(session.body).toMatchObject({ adsEnabled: false, showAds: false });
+  });
+});
+
+describe('제품 결정 고정', () => {
+  test('연락처·계좌 퍼지는 꺼져 있고(2026-11-28 결정) 30일 뒤에도 전화번호와 계좌가 남는다', async () => {
+    const flags = await admin.query<{ c: boolean; a: boolean }>(
+      'select purge_include_host_contact as c, purge_include_accounts as a from private.app_settings where id = 1',
+    );
+    expect(flags.rows[0]).toEqual({ c: false, a: false });
+    const { invitation } = await seedEndedInvitation();
+    await admin.query(`update invitations set groom_phone = '010-1111-2222' where id = $1`, [invitation]);
+    await admin.query(
+      `insert into invitation_accounts (invitation_id, side, sort, holder, bank, account_number) values ($1, 'groom', 0, '김신랑', '국민', '12345678')`,
+      [invitation],
+    );
+    await runRetention(pool, storage, { now: new Date('2026-11-17T03:00:00.000Z') });
+    const row = await admin.query<{ groom_phone: string }>('select groom_phone from invitations where id = $1', [invitation]);
+    expect(row.rows[0]?.groom_phone).toBe('010-1111-2222');
+    expect((await admin.query('select 1 from invitation_accounts where invitation_id = $1', [invitation])).rowCount).toBe(1);
+  });
+
+  test('비회원 초안 생성은 TURNSTILE_SECRET_KEY 가 있어도 Turnstile 토큰을 요구하지 않는다(Supabase Auth 가 가입 때 검사)', async () => {
+    const withKey = testConfig({ turnstileSecret: 'secret' });
+    const calls: string[] = [];
+    const keyed = await createApp({
+      pool,
+      config: withKey,
+      storage,
+      now: () => new Date('2026-11-17T03:00:00.000Z'),
+      verifyTurnstile: async (token) => {
+        calls.push(token);
+        return 'failed';
+      },
+    });
+    try {
+      const anon = randomUUID();
+      await insertUser(admin, anon, true);
+      const created = await readJson(
+        await nestClient(keyed).request('/v1/editor/invitations', {
+          method: 'POST',
+          headers: auth(await accessToken(anon, { anonymous: true })),
+          body: '{}',
+        }),
+      );
+      expect(created.status).toBe(201);
+      expect(calls).toEqual([]);
+    } finally {
+      await keyed.close();
+    }
   });
 });
 

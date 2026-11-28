@@ -3,6 +3,8 @@ import { withService } from '../db';
 import { LogNotifier, type Notifier } from '../notify/notifier';
 import type { ObjectStorage } from '../photos/storage';
 
+// 연락처·계좌 보존은 2026-11-28 제품 결정이다(TODO 아님). 퍼지 대상은 사진·받는 사람·RSVP 응답·회수 토큰뿐이다.
+// private.app_settings.purge_include_host_contact / purge_include_accounts 는 켜지 않는다.
 export type RetentionStats = {
   noticed: number;
   purgedInvitationIds: string[];

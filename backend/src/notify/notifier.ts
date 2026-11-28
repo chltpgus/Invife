@@ -14,6 +14,8 @@ export type NoticeMessage = {
   body: string;
   /** 웹훅 수신 측이 쓰는 부가 정보. 개인정보·토큰은 넣지 않는다. */
   meta?: Record<string, unknown>;
+  /** 있으면 웹훅 본문을 이 객체 그대로 보낸다(예산 알림). 없으면 kind·channel·to·subject·body·meta. */
+  payload?: Record<string, unknown>;
 };
 
 export type DeliveryStatus = 'sent' | 'skipped' | 'failed';
@@ -58,7 +60,7 @@ export class WebhookNotifier implements Notifier {
       const response = await this.fetchImpl(this.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: JSON.stringify(message.payload ?? {
           kind: message.kind,
           channel: message.channel,
           to: message.to,

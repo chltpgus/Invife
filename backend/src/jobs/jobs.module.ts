@@ -67,7 +67,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     const { pool, config } = this.deps;
     try {
       return await withAdvisoryLock(pool, LOCK_BUDGET, () =>
-        dispatchBudgetAlerts(pool, createNotifier(config.notify.budgetAlertWebhook, (line) => console.log(line))),
+        dispatchBudgetAlerts(pool, createNotifier(config.notify.budgetAlertWebhook, (line) => console.log(line)), 20, this.now()),
       );
     } catch (error) {
       console.error('[jobs] budget alerts failed', error instanceof Error ? error.message : error);
