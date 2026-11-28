@@ -9,6 +9,8 @@ import { themeSample } from '@/editor/themes';
 import { absoluteUrl } from '@/env';
 import Cover from '@/components/molecules/Cover';
 import KakaoLogin from '@/components/molecules/KakaoLogin';
+import LegalNotice from '@/components/molecules/LegalNotice';
+import { legal } from '@/content/legal';
 import Sheet from '@/components/molecules/Sheet';
 
 interface StartScreenProps { samples: Array<{ slug: string; label: string }> }
@@ -89,11 +91,16 @@ function StartBody({ samples }: { samples: Array<{ slug: string; label: string }
             </li>
           ))}
         </ul>
+        <footer className="ed-footer">
+          <Link href="/terms/">{legal.terms.title}</Link>
+          <Link href="/privacy/">{legal.privacy.title}</Link>
+        </footer>
       </div>
       {soon ? (
         <Sheet title="카카오 로그인" onClose={() => setSoon(false)}>
           <p>카카오 계정의 청첩장을 불러와요. 이 브라우저의 초안은 옮기지 않아요.</p>
           <KakaoLogin pending={signIn.isPending} onClick={() => void enterDashboard()} />
+          <LegalNotice />
           {loginError ? <p className="ed-error" role="alert">{loginError}</p> : null}
           <button type="button" className="ed-btn-text" onClick={() => setSoon(false)}>나중에 할게요</button>
         </Sheet>

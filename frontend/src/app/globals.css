@@ -39,6 +39,21 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.ed-caption a,
+.ed-footer a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ed-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 48px;
+  border-top: 1px solid var(--app-line);
+  padding-top: 16px;
+  color: var(--app-text2);
+  font-size: 13px;
+}
 .ed-stack {
   display: flex;
   flex-direction: column;

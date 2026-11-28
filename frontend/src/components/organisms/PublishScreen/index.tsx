@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Link from 'next/link';
 import HostBar from '@/components/molecules/HostBar';
 import KakaoLogin from '@/components/molecules/KakaoLogin';
+import LegalNotice from '@/components/molecules/LegalNotice';
 import Sheet from '@/components/molecules/Sheet';
 import { fieldIssues, publishIssues, type EditorDraft } from '@/domain/editor';
 import { useEditorInvitation } from '@/domain/editor/query';
@@ -227,6 +228,7 @@ function PublishBody({ routeId }: { routeId: string }) {
           <div className="ed-stack">
             <p>발행하려면 카카오로 로그인해 주세요. 지금까지 만든 내용은 그대로 카카오 계정에 저장돼요.</p>
             <KakaoLogin pending={link.isPending || signIn.isPending} disabled={issues.length > 0} onClick={() => void startLogin()} />
+            <LegalNotice />
             <Link className="ed-btn-text" href={`/edit/${id}/`}>나중에 할게요</Link>
           </div>
         ) : (
