@@ -18,6 +18,7 @@ export type RequestOptions = {
   signal?: AbortSignal;
   skipAuth?: boolean;
   timeout?: number;
+  responseType?: AxiosRequestConfig['responseType'];
 };
 
 export type ApiResult<T> = {

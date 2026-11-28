@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { EMPTY_SLUG } from '@/domain/links';
 
 const TEXT = new Set(['.html', '.txt', '.js', '.css', '.json', '.map']);
 
@@ -55,5 +56,6 @@ function replaceInTree(root: string, from: string, to: string) {
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invoked) {
   const outDir = join(process.cwd(), 'out');
+  rmSync(join(outDir, 'i', EMPTY_SLUG), { recursive: true, force: true });
   console.log(rewriteBracketChunks(outDir).join('\n') || 'no bracket chunks');
 }

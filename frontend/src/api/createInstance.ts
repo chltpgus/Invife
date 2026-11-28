@@ -41,6 +41,7 @@ export function createInstance(options: CreateInstanceOptions) {
       signal: requestOptions?.signal,
       timeout: requestOptions?.timeout,
       skipAuth: requestOptions?.skipAuth,
+      responseType: requestOptions?.responseType,
     } as InstanceRequestConfig);
     const headers = response.headers as { [key: string]: unknown };
     return {
