@@ -1,11 +1,15 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Req } from '@nestjs/common';
 import { clientIp } from '../http';
 import { claims, type AuthenticatedRequest } from '../shared/auth.guard';
+import { APP_DEPS, type AppDeps } from '../shared/runtime';
 import { EditorService } from './editor.service';
 
 @Controller('v1/editor')
 export class InvitationsController {
-  constructor(@Inject(EditorService) private readonly service: EditorService) {}
+  constructor(
+    @Inject(EditorService) private readonly service: EditorService,
+    @Inject(APP_DEPS) private readonly deps: AppDeps,
+  ) {}
 
   @Get('session')
   session(@Req() request: AuthenticatedRequest) {
@@ -38,8 +42,8 @@ export class InvitationsController {
   }
 
   @Post('invitations')
-  create(@Req() request: AuthenticatedRequest, @Body() body: unknown, @Headers('x-forwarded-for') forwardedFor?: string) {
-    return this.service.create(claims(request), body, clientIp(forwardedFor));
+  create(@Req() request: AuthenticatedRequest, @Body() body: unknown) {
+    return this.service.create(claims(request), body, clientIp(request, this.deps.config.trustProxyHops));
   }
 
   @Get('invitations/:id')

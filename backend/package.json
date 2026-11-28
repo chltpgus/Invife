@@ -19,6 +19,8 @@
     "job:retention:dry-run": "tsx src/jobs/run-retention.ts --dry-run",
     "job:budget": "tsx src/jobs/run-budget.ts",
     "worker:rebuild": "tsx src/scripts/rebuild-worker.ts",
+    "load:test": "tsx scripts/load-test.ts",
+    "security:check": "tsx scripts/security-check.ts",
     "job:photos": "tsx src/jobs/run-photos.ts"
   },
   "dependencies": {

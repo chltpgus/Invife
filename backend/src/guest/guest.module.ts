@@ -1,5 +1,5 @@
-import { Body, Controller, Headers, HttpCode, Inject, Injectable, Module, Post, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, HttpCode, Inject, Injectable, Module, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import * as guest from './service';
 import { clientIp } from '../http';
 import { verifyTurnstile } from '../turnstile';
@@ -33,28 +33,31 @@ class GuestRsvpService {
 @PublicRoute()
 @Controller('functions/v1')
 class GuestRsvpController {
-  constructor(@Inject(GuestRsvpService) private readonly service: GuestRsvpService) {}
+  constructor(
+    @Inject(GuestRsvpService) private readonly service: GuestRsvpService,
+    @Inject(APP_DEPS) private readonly deps: AppDeps,
+  ) {}
 
   @Post('rsvp-context')
   @HttpCode(200)
   async context(
     @Body() body: unknown,
-    @Headers('x-forwarded-for') forwardedFor: string | undefined,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    return this.service.context(body, clientIp(forwardedFor));
+    return this.service.context(body, clientIp(request, this.deps.config.trustProxyHops));
   }
 
   @Post('rsvp')
   @HttpCode(200)
   async submit(
     @Body() body: unknown,
-    @Headers('x-forwarded-for') forwardedFor: string | undefined,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    return this.service.submit(body, clientIp(forwardedFor));
+    return this.service.submit(body, clientIp(request, this.deps.config.trustProxyHops));
   }
 }
 
