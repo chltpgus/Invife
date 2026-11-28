@@ -12,6 +12,14 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
   const express = app.getHttpAdapter().getInstance();
   express.disable('x-powered-by');
   express.disable('etag');
+  // JSON API 라 문서로 그려질 일이 없다. 광고·외부 스크립트가 이 출처에서 실행되지 않게 막는다.
+  // 하객 페이지 /i/* 의 CSP 는 정적 호스트 헤더가 맡는다(하객 계약 7절).
+  app.use((_request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    next();
+  });
   app.use(raw({ type: ['image/*', 'application/octet-stream'], limit: '21mb' }));
   app.enableCors({
     origin(origin: string | undefined, callback: (error: Error | null, allow?: boolean | string) => void) {

@@ -2,6 +2,7 @@ import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { EditorModule } from './editor/editor.module';
 import { GuestModule } from './guest/guest.module';
+import { JobsModule } from './jobs/jobs.module';
 import { PhotosModule } from './photos/photos.module';
 import { PublicInvitationsModule } from './public-invitations/public-invitations.module';
 import { AuthGuard } from './shared/auth.guard';
@@ -15,7 +16,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [GuestModule, PublicInvitationsModule, EditorModule, PhotosModule],
+      imports: [GuestModule, PublicInvitationsModule, EditorModule, PhotosModule, JobsModule],
       providers: [
         { provide: APP_DEPS, useValue: deps },
         { provide: APP_GUARD, useClass: AuthGuard },

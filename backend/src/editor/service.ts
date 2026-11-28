@@ -407,6 +407,7 @@ export async function addRecipients(deps: EditorDeps, claims: AuthClaims, invita
     if (length > 20) throw new HttpError(400, 'validation', { field: 'name', reason: 'too_long' });
     return normalized;
   });
+  await takeLimit(deps.pool, `recipients:user:${claims.sub}`, 3600, deps.config.limits.recipientWritesPerHour);
   const ids = names.map(() => randomUUID());
   const hashes = ids.map((id) => tokenHash(linkToken(deps.config.linkSecret, recipientMaterial(id, 1))).toString('hex'));
   await withUser(deps.pool, claims, async (client) => {
@@ -444,6 +445,7 @@ export async function revokeRecipient(deps: EditorDeps, claims: AuthClaims, invi
 }
 
 export async function reissueRecipient(deps: EditorDeps, claims: AuthClaims, invitationId: string, recipientId: string) {
+  await takeLimit(deps.pool, `recipients:user:${claims.sub}`, 3600, deps.config.limits.recipientWritesPerHour);
   const version = await withUser(deps.pool, claims, async (client) => {
     const current = await assertRecipient(client, invitationId, recipientId);
     return current.token_version + 1;
@@ -598,6 +600,15 @@ export async function updateAppSettings(deps: EditorDeps, claims: AuthClaims, bo
     await client.query('select public.set_ads_enabled($1)', [body.adsEnabled]);
   });
   return readAppSettings(deps, claims);
+}
+
+// 어드민만. 이번 달 사용량 카운터·지출 상한·예산 알림. 비용 대시보드를 대신하지 않는다.
+export async function adminUsage(deps: EditorDeps, claims: AuthClaims) {
+  if (!claims.admin) throw new HttpError(403, 'forbidden', { reason: 'admin_required' });
+  return withUser(deps.pool, claims, async (client) => {
+    const result = await client.query<{ usage: Record<string, unknown> }>('select private.admin_usage() as usage');
+    return { usage: result.rows[0]?.usage ?? null };
+  });
 }
 
 export async function listStaticRebuilds(deps: EditorDeps, authorization: string | undefined, limitRaw: unknown) {

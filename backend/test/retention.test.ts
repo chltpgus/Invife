@@ -44,7 +44,7 @@ test('예식 30일 뒤 사진·하객만 지우고 연락처와 계좌는 설정
     [invitation, recipient],
   );
 
-  const stats = await runRetention(pool, storage, '', new Date('2026-11-17T03:00:00.000Z'));
+  const stats = await runRetention(pool, storage, { now: new Date('2026-11-17T03:00:00.000Z') });
   expect(stats.purgedInvitationIds).toContain(invitation);
   expect(stats.noticed).toBe(1);
 
@@ -66,7 +66,7 @@ test('예식 30일 뒤 사진·하객만 지우고 연락처와 계좌는 설정
     where id = 1
   `);
   await admin.query('update invitations set purged_at = null, purge_notice_sent_at = null where id = $1', [invitation]);
-  await runRetention(pool, storage, '', new Date('2026-11-17T04:00:00.000Z'));
+  await runRetention(pool, storage, { now: new Date('2026-11-17T04:00:00.000Z') });
   const cleared = await admin.query<{ groom_phone: string }>('select groom_phone from invitations where id = $1', [invitation]);
   expect(cleared.rows[0]?.groom_phone).toBe('');
   expect((await admin.query('select id from invitation_accounts where invitation_id = $1', [invitation])).rowCount).toBe(0);
