@@ -13,6 +13,8 @@
 | [하객 데이터 계약 (초안)](./api/guest-data-contract.md) | 하객 페이지가 소비하는 JSON·RSVP API 초안 |
 | [제작자 API 계약 (초안)](./api/editor-api-contract.md) | 에디터·발행·사진·명단·설정 API 초안 |
 | [화면 지도](./feature-map.md) | 사용자 기준 화면 이름과, 오늘 있는 것 |
+| [공통 코드](./common-catalog.md) | 유틸·상수·문구·타입을 새로 만들기 전에 보는 목록 |
+| [에이전트 규칙](../AGENTS.md) | 작업 규칙. 프론트는 [frontend/AGENTS.md](../frontend/AGENTS.md), 백엔드는 [backend/AGENTS.md](../backend/AGENTS.md) |
 
 Figma는 시각 확인용이에요. 개발 시 기준 문서는 위 스펙과 `tokens.json`입니다.
 
@@ -22,6 +24,7 @@ Figma는 시각 확인용이에요. 개발 시 기준 문서는 위 스펙과 `t
 docs/
 ├── readme.md              # 이 파일
 ├── feature-map.md         # 화면 이름
+├── common-catalog.md      # 공통 코드 목록
 ├── planning/
 │   └── mvp-plan.md        # MVP 최종 기획안
 ├── api/
