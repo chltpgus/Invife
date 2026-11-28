@@ -31,6 +31,7 @@ type HostSlice = Pick<
   | 'session'
   | 'appSettings'
   | 'updateAppSettings'
+  | 'signInAnonymous'
   | 'linkKakao'
   | 'signInKakao'
   | 'createClaimTicket'
@@ -81,6 +82,9 @@ export function fixtureHostMethods(
       const next = { ...state, adsEnabled, session: sessionWithAds(state.session, adsEnabled) };
       host.save(next);
       return { ok: true as const, settings: appSettingsFrom(next) };
+    },
+    async signInAnonymous() {
+      return { ok: true as const };
     },
     async linkKakao() {
       const current = host.load();

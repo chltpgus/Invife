@@ -50,4 +50,10 @@ describe('호스트 설정', () => {
     // 애드핏은 t1.daumcdn.net, 애드센스는 googlesyndication·doubleclick 에서 스크립트와 프레임을 받는다.
     for (const host of ['daumcdn.net', 'googlesyndication.com', 'doubleclick.net']) expect(scripts).not.toContain(host);
   });
+
+  it('Supabase 익명 로그인 출처는 connect-src 에만 붙는다', () => {
+    const withSupabase = contentSecurityPolicy({ supabaseUrl: 'https://abc.supabase.co/' });
+    expect(withSupabase).toMatch(/connect-src [^;]*https:\/\/abc\.supabase\.co/);
+    expect(withSupabase).not.toMatch(/img-src [^;]*supabase/);
+  });
 });

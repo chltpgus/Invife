@@ -1,4 +1,5 @@
 import type {
+  AnonymousSignInResult,
   AutosaveBody,
   AutosaveResult,
   CreateInvitationBody,
@@ -42,6 +43,7 @@ export interface EditorClient {
   session(): Promise<EditorSession>;
   appSettings(): Promise<AppSettingsResult>;
   updateAppSettings(adsEnabled: boolean): Promise<AppSettingsResult>;
+  signInAnonymous(captchaToken?: string): Promise<AnonymousSignInResult>;
   linkKakao(redirectTo: string): Promise<KakaoLinkResult>;
   signInKakao(redirectTo: string): Promise<KakaoLinkResult>;
   createClaimTicket(invitationIds: string[]): Promise<ClaimTicketResult>;
