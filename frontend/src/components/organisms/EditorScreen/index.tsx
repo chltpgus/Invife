@@ -20,6 +20,7 @@ import GuestPreview from '@/components/organisms/GuestPreview';
 import ThemePicker from '@/components/molecules/ThemePicker';
 import Sheet from '@/components/molecules/Sheet';
 import { savedLabel, useAutosave, useDeleteEditorPhoto, useEditorInvitation, useUploadEditorPhoto } from '@/domain/editor/query';
+import { useEditorSession } from '@/domain/session/query';
 import AccountFields from '@/components/molecules/AccountFields';
 import ContactFields from '@/components/molecules/ContactFields';
 import CoverFields from '@/components/molecules/CoverFields';
@@ -77,6 +78,7 @@ const EditorScreen = ({ routeId }: EditorScreenProps) => {
 function EditorWorkspace({ routeId }: { routeId: string }) {
   const { id, ready } = useDraftId(routeId);
   const invitationQuery = useEditorInvitation(id, ready);
+  const session = useEditorSession();
   const [draft, setDraft] = useState<EditorDraft | null>(null);
   const [missing, setMissing] = useState(false);
   const [open, setOpen] = useState<SectionId>('cover');
@@ -145,6 +147,23 @@ function EditorWorkspace({ routeId }: { routeId: string }) {
     const hash = window.location.hash.replace('#section-', '');
     if (sections.some((section) => section.id === hash)) setOpen(hash as SectionId);
   }, []);
+
+  // 발행 점검의 누락 항목 링크(?focus=필드 id)로 오면 그 필드에 포커스한다.
+  const formReady = Boolean(draft && previewDraft);
+  useEffect(() => {
+    if (!formReady) return;
+    const field = new URLSearchParams(window.location.search).get('focus');
+    if (field) document.getElementById(field)?.focus();
+  }, [formReady]);
+
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFull(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [full]);
 
   useEffect(() => {
     if (!lit) return;
@@ -219,7 +238,7 @@ function EditorWorkspace({ routeId }: { routeId: string }) {
         <SaveStatus status={autosave.status} hold={autosave.holdSaved} now={now} onRetry={() => void autosave.flush()} />
         <Link className="ed-btn ed-publish" href={publishHref} onClick={() => setReveal(true)}>{publishText}</Link>
       </header>
-      {banner ? (
+      {banner && session.data?.isAnonymous ? (
         <p className="ed-banner">
           <Info size={18} />
           <span>다른 브라우저에서는 보이지 않아요. 발행할 때 카카오로 연결하면 어디서든 열 수 있어요.</span>
@@ -378,7 +397,7 @@ function Frame({
     return () => observer.disconnect();
   }, [desktop, phone, size]);
   const body = (
-    <div data-tone={draft.photoTone}>
+    <div className="w-full" data-tone={draft.photoTone}>
       <GuestPreview invitation={preview} framed={phone} envelope={envelope} onEnvelopeDone={onEnvelopeDone} lit={lit} />
     </div>
   );

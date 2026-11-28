@@ -8,7 +8,8 @@ const require = createRequire(import.meta.url);
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 const config: NextConfig = {
-  output: 'export',
+  // next dev 에서 export 를 켜면 generateStaticParams 의 'local' 밖 id(/edit/{id}/ 등)가 500 이 된다. 빌드만 내보낸다.
+  output: process.env.NODE_ENV === 'production' ? 'export' : undefined,
   trailingSlash: true,
   poweredByHeader: false,
   reactStrictMode: true,

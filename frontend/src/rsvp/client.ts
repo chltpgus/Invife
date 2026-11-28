@@ -77,7 +77,7 @@ async function postJson<T, R>(http: AxiosInstance | undefined, baseUrl: string, 
         },
       });
     }
-    return map(await clientInstance.post<T>(path, { body }));
+    return map(await clientInstance.post<T>(path, { body, skipAuth: true }));
   } catch {
     return { ok: false, code: 'network' } as R;
   }

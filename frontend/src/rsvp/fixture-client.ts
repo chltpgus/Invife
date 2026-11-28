@@ -5,13 +5,21 @@ import type { RsvpContext, RsvpContextResult, RsvpResponse, StoredEdit } from '@
 import type { MemoryStore, RsvpClient } from '@/rsvp/client';
 import { sampleDirectory } from '@/rsvp/fixture-directory';
 
-const personalEdits = new Map<string, RsvpResponse>();
+/** 개인 링크 응답. 새로고침해도 남도록 저장소에 둔다(API 의 personal response 와 같은 역할). */
+function personalKey(slug: string, token: string): string {
+  return `invife:fixture:personal:${slug}:${token}`;
+}
+
+function readPersonal(store: MemoryStore, slug: string, token: string): RsvpResponse | undefined {
+  const raw = store.get(personalKey(slug, token));
+  return raw ? (JSON.parse(raw) as RsvpResponse) : undefined;
+}
 
 function deadlineFor(slug: string): string | null {
   return invitations.find((invitation) => invitation.slug === slug)?.rsvp.deadline ?? null;
 }
 
-function contextFor(slug: string, token: string | undefined, now: Date): RsvpContextResult {
+function contextFor(store: MemoryStore, slug: string, token: string | undefined, now: Date): RsvpContextResult {
   const sample = sampleDirectory.find((item) => item.slug === slug);
   const deadline = deadlineFor(slug);
   if (!sample || !deadline) return { ok: false, code: 'not_found' };
@@ -25,7 +33,7 @@ function contextFor(slug: string, token: string | undefined, now: Date): RsvpCon
   if (recipient.revoked) {
     return { ok: true, context: { status, deadline, link: 'personal', revoked: true } };
   }
-  const response = personalEdits.get(`${slug}:${token}`) ?? recipient.response;
+  const response = readPersonal(store, slug, token) ?? recipient.response;
   const context: RsvpContext = {
     status,
     deadline,
@@ -43,7 +51,7 @@ function writeEdit(store: MemoryStore, key: string, edit: StoredEdit) {
 export function createFixtureRsvpClient(store: MemoryStore, now = () => new Date()): RsvpClient {
   return {
     async context(input) {
-      return contextFor(input.slug, input.token, now());
+      return contextFor(store, input.slug, input.token, now());
     },
     async submit(body) {
       const sample = sampleDirectory.find((item) => item.slug === body.slug);
@@ -68,7 +76,7 @@ export function createFixtureRsvpClient(store: MemoryStore, now = () => new Date
       }
       const updatedAt = now().toISOString();
       if (body.channel === 'personal' && body.token) {
-        const previous = personalEdits.get(`${body.slug}:${body.token}`) ?? sample.recipients.find((item) => item.token === body.token)?.response;
+        const previous = readPersonal(store, body.slug, body.token) ?? sample.recipients.find((item) => item.token === body.token)?.response;
         const response: RsvpResponse = {
           id: previous?.id ?? `local-${body.slug}-${body.token}`,
           attending: body.attending,
@@ -76,7 +84,7 @@ export function createFixtureRsvpClient(store: MemoryStore, now = () => new Date
           name,
           updatedAt,
         };
-        personalEdits.set(`${body.slug}:${body.token}`, response);
+        store.set(personalKey(body.slug, body.token), JSON.stringify(response));
         return { ok: true, response, edited: Boolean(previous) };
       }
       const channel = body.channel === 'rsvp_link' ? 'rsvp_link' : 'invite';

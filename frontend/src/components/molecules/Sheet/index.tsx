@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import Close from '@/components/atoms/svg/Close';
 
 interface SheetProps { title: string; onClose: () => void; children: ReactNode }
 
@@ -35,9 +36,14 @@ const Sheet =({ title, onClose, children }: SheetProps) => {
   return (
     <div className="ed-scrim" onMouseDown={onClose}>
       <div ref={ref} className="ed-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id={titleId} tabIndex={-1}>
-          {title}
-        </h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 id={titleId} tabIndex={-1}>
+            {title}
+          </h2>
+          <button type="button" className="ed-icon-btn -mt-2.5 -mr-2.5" aria-label="닫기" onClick={onClose}>
+            <Close size={20} />
+          </button>
+        </div>
         {children}
       </div>
     </div>

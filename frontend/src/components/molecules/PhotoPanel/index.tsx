@@ -52,11 +52,10 @@ const PhotoPanel = ({
     const jobs = accepted.map((file) => ({ id: crypto.randomUUID(), name: file.name, file, status: 'wait' as const }));
     setPending((current) => [...current, ...jobs.map(({ id, name, status }) => ({ id, name, status }))]);
     let cursor = 0;
-    const made: Array<Photo | undefined> = [];
+    let added: Photo[] = [];
     async function worker() {
       while (cursor < jobs.length) {
-        const index = cursor;
-        const job = jobs[index];
+        const job = jobs[cursor];
         cursor += 1;
         if (!job || cancelled.current.has(job.id)) continue;
         setPending((current) => current.map((item) => (item.id === job.id ? { ...item, status: 'work' } : item)));
@@ -67,13 +66,12 @@ const PhotoPanel = ({
           onMessage(result.error);
           continue;
         }
-        made[index] = result.photo;
+        added = [...added, result.photo];
+        onPhotos([...photos, ...added].slice(0, PHOTO_LIMIT));
         setPending((current) => current.filter((item) => item.id !== job.id));
       }
     }
     await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, () => worker()));
-    const ordered = made.filter((photo): photo is Photo => Boolean(photo));
-    if (ordered.length > 0) onPhotos([...photos, ...ordered].slice(0, PHOTO_LIMIT));
   }
 
   async function remove(id: string) {

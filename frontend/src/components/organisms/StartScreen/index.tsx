@@ -62,7 +62,7 @@ function StartBody({ samples }: { samples: Array<{ slug: string; label: string }
             ) : null}
             <div className="ed-samples" aria-label="테마 샘플">
               {(['ivory', 'sage', 'mist'] as const).map((theme) => (
-                <Link key={theme} href="/new/" className="ed-mini" aria-label={themeSample(theme).theme}>
+                <Link key={theme} href={`/new/?theme=${theme}`} className="ed-mini" data-theme={theme} aria-label={themeSample(theme).theme}>
                   <span className="ed-mini-scale">
                     <Cover invitation={themeSample(theme)} />
                   </span>
@@ -83,14 +83,18 @@ function StartBody({ samples }: { samples: Array<{ slug: string; label: string }
             </div>
           </div>
         </div>
-        <h2 className="ed-title mt-8!">샘플 초대장</h2>
-        <ul className="ed-link-list">
-          {samples.map((sample) => (
-            <li key={sample.slug}>
-              <Link href={`/i/${sample.slug}/`}>{sample.label}</Link>
-            </li>
-          ))}
-        </ul>
+        {samples.length > 0 ? (
+          <>
+            <h2 className="ed-title mt-8!">샘플 초대장</h2>
+            <ul className="ed-link-list">
+              {samples.map((sample) => (
+                <li key={sample.slug}>
+                  <Link href={`/i/${sample.slug}/`}>{sample.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         <footer className="ed-footer">
           <Link href="/terms/">{legal.terms.title}</Link>
           <Link href="/privacy/">{legal.privacy.title}</Link>

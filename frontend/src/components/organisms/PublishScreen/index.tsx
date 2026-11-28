@@ -205,7 +205,7 @@ function PublishBody({ routeId }: { routeId: string }) {
             <ul className="ed-link-list">
               {issues.map((issue) => (
                 <li key={issue.id}>
-                  <Link href={`/edit/${id}/#section-${issue.section}`}>{issue.message}</Link>
+                  <Link href={`/edit/${id}/?focus=${encodeURIComponent(issue.id)}#section-${issue.section}`}>{issue.message}</Link>
                 </li>
               ))}
             </ul>

@@ -1,5 +1,8 @@
 import type { GuestLink } from '@/domain/types';
 
+/** 발행된 초대장이 없을 때 /i/[slug] 정적 내보내기가 쓰는 자리. 빌드 뒤 out/ 에서 지운다. */
+export const EMPTY_SLUG = '_';
+
 export function guestPath(slug: string): string {
   return `/i/${slug}/`;
 }
