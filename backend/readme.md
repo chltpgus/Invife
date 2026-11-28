@@ -65,7 +65,7 @@ curl localhost:8787/health         # 살아 있음: 200 {"status":"ok"}
 curl localhost:8787/health/ready   # DB 까지: 200, DB 가 안 되면 503
 ```
 
-`INVIFE_PUBLIC_BASE_URL` 을 비우면 `http://localhost:${PORT}` 다. R2 를 설정하지 않은 개발 환경에서는 업로드한 사진을 이 서버가 `GET /inv/{invitationId}/{photoId}/{w400|w800|w1600}.webp` 로 준다(`DATA_DIR` 에서 읽음, 원본은 주지 않음, `NODE_ENV=production`·R2 설정·`SERVE_LOCAL_MEDIA=false` 면 404). 프론트는 `NEXT_PUBLIC_R2_BASE_URL=http://localhost:8787` 로 둔다.
+`INVIFE_PUBLIC_BASE_URL` 을 비우면 `http://localhost:${PORT}` 다. R2 를 설정하지 않은 개발 환경에서는 업로드한 사진을 이 서버가 `GET /inv/{invitationId}/{photoId}/{w800|w1200|w1600|thumb}.webp` 로 준다(`DATA_DIR` 에서 읽음, 원본·master 는 주지 않음, `NODE_ENV=production`·R2 설정·`SERVE_LOCAL_MEDIA=false` 면 404). 프론트는 `NEXT_PUBLIC_R2_BASE_URL=http://localhost:8787` 로 둔다.
 
 ### 6. 정적 재생성 워커
 
@@ -81,8 +81,9 @@ STATIC_REBUILD_TOKEN=local-rebuild-token npm run worker:rebuild -- --once # 한 
 
 1. `GET {API}/v1/rebuilds?limit=100` (`Authorization: Bearer $STATIC_REBUILD_TOKEN`)
 2. `unpublish`·`delete` 는 `{REBUILD_OUT_DIR}/i/{slug}/` 를 바로 지운다. `publish`·`apply` 는 `documentPath` 가 열리는지 본다.
-3. 배치마다 한 번 `REBUILD_COMMAND`(기본 `npm run build`)를 `REBUILD_CWD`(기본 `../frontend`)에서 돌린다. 환경에 `NEXT_PUBLIC_DATA_SOURCE=api`, `NEXT_PUBLIC_API_BASE_URL={API}`, `NEXT_PUBLIC_R2_BASE_URL={API}`(이미 있으면 그 값)를 넣는다. 프론트 빌드는 `GET /v1/invitations` 의 slug 마다 `GET /v1/invitations/{slug}` 를 받아 `out/i/{slug}/` 를 만든다.
-4. 명령이 성공하면 `POST /v1/rebuilds/ack {"ids":[...]}`. 실패하면 ack 하지 않아 다음 폴링에서 다시 한다.
+3. `GET /v1/invitations`(인증 없음)가 빈 목록이면 `next build` 가 실패하므로 명령을 건너뛴다.
+4. 공개 slug 가 있으면 배치마다 한 번 `REBUILD_COMMAND`(기본 `npm run build`)를 `REBUILD_CWD`(기본 `../frontend`)에서 돌린다. 환경에 `NEXT_PUBLIC_DATA_SOURCE=api`, `NEXT_PUBLIC_API_BASE_URL={API}`, `NEXT_PUBLIC_R2_BASE_URL={API}`(이미 있으면 그 값)를 넣는다. 프론트 빌드는 목록의 slug 마다 `GET /v1/invitations/{slug}` 를 받아 `out/i/{slug}/` 를 만든다.
+5. 명령이 성공하거나 빈 목록으로 건너뛰면 `POST /v1/rebuilds/ack {"ids":[...]}`. 실패하면 ack 하지 않아 다음 폴링에서 다시 한다.
 
 | 이름 | 기본 | 뜻 |
 |---|---|---|

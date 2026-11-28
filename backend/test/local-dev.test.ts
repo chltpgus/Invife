@@ -76,15 +76,20 @@ describe('local media', () => {
 
   test('DATA_DIR 사진을 /inv/... 로 준다', async () => {
     await mkdir(path.join(dataDir, 'inv', inv, photo), { recursive: true });
-    await writeFile(path.join(dataDir, 'inv', inv, photo, 'w800.webp'), Buffer.from('RIFFwebp'));
-    await writeFile(path.join(dataDir, 'inv', inv, photo, 'original.jpg'), Buffer.from('orig'));
-    const response = await fetch(`${await listening()}/inv/${inv}/${photo}/w800.webp`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('image/webp');
-    expect(response.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
-    expect(await response.text()).toBe('RIFFwebp');
-    expect((await app.request(`/inv/${inv}/${photo}/original.jpg`)).status).toBe(404);
-    expect((await app.request(`/inv/${inv}/${photo}/w400.webp`)).status).toBe(404);
+    for (const name of ['w800.webp', 'w1200.webp', 'w1600.webp', 'thumb.webp', 'original', 'master.webp', 'w400.webp']) {
+      await writeFile(path.join(dataDir, 'inv', inv, photo, name), Buffer.from(`body-${name}`));
+    }
+    const base = await listening();
+    for (const name of ['w800.webp', 'w1200.webp', 'w1600.webp', 'thumb.webp']) {
+      const response = await fetch(`${base}/inv/${inv}/${photo}/${name}`);
+      expect(response.status, name).toBe(200);
+      expect(response.headers.get('content-type')).toContain('image/webp');
+      expect(response.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+      expect(await response.text()).toBe(`body-${name}`);
+    }
+    for (const name of ['original', 'original.jpg', 'master.webp', 'w400.webp']) {
+      expect((await app.request(`/inv/${inv}/${photo}/${name}`)).status, name).toBe(404);
+    }
   });
 
   test('경로 이탈과 잘못된 키는 404', async () => {
@@ -217,6 +222,13 @@ describe('rebuild worker', () => {
     );
   }
 
+  async function publish(slug: string) {
+    await admin.query(
+      `update invitations set status = 'published', published_document = jsonb_build_object('slug', $1), published_at = now() where slug = $1`,
+      [slug],
+    );
+  }
+
   test('지우고, 한 번 빌드하고, ack 한다. 빌드가 실패하면 ack 하지 않는다', async () => {
     const out = await mkdtemp(path.join(tmpdir(), 'invife-out-'));
     await mkdir(path.join(out, 'i', 'goneslug01'), { recursive: true });
@@ -225,6 +237,8 @@ describe('rebuild worker', () => {
     await seed('goneslug01', 'unpublish');
     await seed('newslug001', 'publish');
     await seed('editslug01', 'apply', 3);
+    await publish('newslug001');
+    await publish('editslug01');
     const apiBase = await listening();
     const runs: Array<{ command: string; cwd: string; env: NodeJS.ProcessEnv }> = [];
     const options = {
@@ -239,7 +253,7 @@ describe('rebuild worker', () => {
     expect(pending.rows[0].n).toBe(3);
 
     const result = await processBatch({ ...options, run: async (command, opts) => { runs.push({ command, ...opts }); } });
-    expect(result).toMatchObject({ received: 3, removed: ['/i/goneslug01/'], built: true, acked: 3 });
+    expect(result).toMatchObject({ received: 3, removed: ['/i/goneslug01/'], built: true, skippedEmpty: false, acked: 3 });
     expect(runs).toHaveLength(1);
     expect(runs[0]?.env).toMatchObject({ NEXT_PUBLIC_DATA_SOURCE: 'api', NEXT_PUBLIC_API_BASE_URL: apiBase, NEXT_PUBLIC_R2_BASE_URL: apiBase });
     expect(await readdir(path.join(out, 'i'))).toEqual(['keepslug01']);
@@ -247,10 +261,35 @@ describe('rebuild worker', () => {
     expect(after.rows[0].n).toBe(0);
 
     const empty = await processBatch({ ...options, run: async () => { throw new Error('should not run'); } });
-    expect(empty).toMatchObject({ received: 0, built: false });
+    expect(empty).toMatchObject({ received: 0, built: false, skippedEmpty: false });
 
     const wrong = await processBatch({ ...options, token: 'wrong' }).catch((error: Error) => error.message);
     expect(wrong).toContain('401');
+    await rm(out, { recursive: true, force: true });
+  });
+
+  test('공개 목록이 비면 빌드를 건너뛰고 ack 한다', async () => {
+    const out = await mkdtemp(path.join(tmpdir(), 'invife-out-'));
+    await mkdir(path.join(out, 'i', 'goneslug01'), { recursive: true });
+    await writeFile(path.join(out, 'i', 'goneslug01', 'index.html'), 'old');
+    await seed('goneslug01', 'unpublish');
+    const apiBase = await listening();
+    const logs: string[] = [];
+    let ran = 0;
+    const options = {
+      ...workerOptionsFromEnv({ REBUILD_API_BASE_URL: apiBase, STATIC_REBUILD_TOKEN: 'rebuild-local-token', REBUILD_OUT_DIR: out }, '/repo/backend'),
+      run: async () => { ran += 1; throw new Error('should not run when list is empty'); },
+      log: (line: string) => logs.push(line),
+    };
+    const listed = await fetch(`${apiBase}/v1/invitations`);
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual([]);
+    const result = await processBatch(options);
+    expect(result).toMatchObject({ received: 1, removed: ['/i/goneslug01/'], built: false, skippedEmpty: true, acked: 1 });
+    expect(ran).toBe(0);
+    expect(logs.some((line) => line.includes('public list empty'))).toBe(true);
+    const after = await admin.query('select count(*)::int as n from static_rebuilds where acked_at is null');
+    expect(after.rows[0].n).toBe(0);
     await rm(out, { recursive: true, force: true });
   });
 
@@ -260,6 +299,33 @@ describe('rebuild worker', () => {
     expect(pageDir('/out', { slug: 'aaaaaaaaaa', pagePath: '/i/bbbbbbbbbb/' })).toBeNull();
     expect(pageDir('/out', { slug: 'a/../../x', pagePath: '/i/a/../../x/' })).toBeNull();
     expect(buildEnv({ NEXT_PUBLIC_R2_BASE_URL: 'https://cdn' }, 'http://api').NEXT_PUBLIC_R2_BASE_URL).toBe('https://cdn');
+  });
+});
+
+describe('public invitations', () => {
+  test('GET /v1/invitations 와 /v1/invitations/{slug} 는 토큰 없이 열린다', async () => {
+    const empty = await readJson(await app.request('/v1/invitations'));
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual([]);
+
+    const owner = randomUUID();
+    const invitation = randomUUID();
+    const slug = 'publicslug01';
+    await insertUser(admin, owner, false);
+    await admin.query(
+      `insert into invitations (id, owner_id, slug, groom_name, status, published_document, published_at)
+       values ($1, $2, $3, '김신랑', 'published', jsonb_build_object('slug', $3::text, 'title', '공개'), now())`,
+      [invitation, owner, slug],
+    );
+    const list = await fetch(`${await listening()}/v1/invitations`);
+    expect(list.status).toBe(200);
+    expect(list.headers.get('authorization')).toBeNull();
+    expect(await list.json()).toEqual([{ slug }]);
+    const detail = await fetch(`${await listening()}/v1/invitations/${slug}`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ slug, title: '공개' });
+    const missing = await readJson(await app.request('/v1/invitations/nosuchslug01'));
+    expect(missing).toMatchObject({ status: 404, body: { error: { code: 'not_found' } } });
   });
 });
 

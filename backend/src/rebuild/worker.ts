@@ -11,7 +11,8 @@ import path from 'node:path';
  * 3. 한 배치에 한 번 프론트 빌드 명령(기본 `npm run build`, cwd ../frontend)을 돌린다.
  *    프론트는 `output: 'export'` 라 초대장 한 장만 따로 굽지 못한다. 빌드는 GET /v1/invitations 의
  *    모든 slug 로 out/i/{slug}/ 를 다시 만들고, 목록에 없는 slug 는 만들지 않는다.
- * 4. 명령이 성공하면 POST /v1/rebuilds/ack. 실패하면 ack 하지 않아 다음 폴링에서 다시 한다.
+ *    공개 목록이 비어 있으면 next build 가 실패하므로 명령을 건너뛰고 ack 만 한다.
+ * 4. 명령이 성공하면(또는 빈 목록으로 건너뛰면) POST /v1/rebuilds/ack. 실패하면 ack 하지 않아 다음 폴링에서 다시 한다.
  */
 export type Rebuild = {
   id: string;
@@ -44,6 +45,8 @@ export type BatchResult = {
   received: number;
   removed: string[];
   built: boolean;
+  /** 공개 목록이 비어 빌드를 건너뛰고 ack 만 했다 */
+  skippedEmpty: boolean;
   acked: number;
   missingDocuments: string[];
 };
@@ -90,12 +93,21 @@ export function pageDir(outDir: string, item: Pick<Rebuild, 'slug' | 'pagePath'>
   return dir.startsWith(root + path.sep) ? dir : null;
 }
 
+
+/** GET /v1/invitations 가 빈 배열이면 true. 인증 없이 연다. 응답이 배열이 아니면 빌드를 막지 않는다. */
+async function publicListEmpty(fetchImpl: typeof fetch, apiBase: string): Promise<boolean> {
+  const response = await fetchImpl(`${apiBase}/v1/invitations`);
+  if (!response.ok) throw new Error(`GET /v1/invitations ${response.status}`);
+  const body = (await response.json()) as unknown;
+  return Array.isArray(body) && body.length === 0;
+}
+
 export async function processBatch(options: WorkerOptions): Promise<BatchResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const run = options.run ?? spawnCommand;
   const log = options.log ?? (() => {});
   const headers = { authorization: `Bearer ${options.token}` };
-  const result: BatchResult = { received: 0, removed: [], built: false, acked: 0, missingDocuments: [] };
+  const result: BatchResult = { received: 0, removed: [], built: false, skippedEmpty: false, acked: 0, missingDocuments: [] };
 
   const listed = await fetchImpl(`${options.apiBase}/v1/rebuilds?limit=100`, { headers });
   if (!listed.ok) throw new Error(`GET /v1/rebuilds ${listed.status}`);
@@ -126,7 +138,11 @@ export async function processBatch(options: WorkerOptions): Promise<BatchResult>
   }
 
   const command = options.command.trim();
-  if (command && command !== 'none') {
+  const shouldBuild = Boolean(command && command !== 'none');
+  if (shouldBuild && (await publicListEmpty(fetchImpl, options.apiBase))) {
+    result.skippedEmpty = true;
+    log('[rebuild] public list empty — skip build, ack');
+  } else if (shouldBuild) {
     log(`[rebuild] ${command} (cwd ${options.cwd})`);
     await run(command, { cwd: options.cwd, env: options.env });
     result.built = true;
