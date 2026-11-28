@@ -30,8 +30,8 @@ rg -n "PHOTO_LIMIT|COMPANION_MAX|themeChoices|formatLongDate|HttpError" frontend
 
 | 위치 | 내용 |
 |---|---|
-| `backend/src/shared/` | Auth 가드, ETag 인터셉터, HTTP 예외 필터, 런타임 |
-| `backend/src/http.ts` | `HttpError`, DB 오류를 계약 `error.code`로 변환 |
+| `backend/src/shared/` | Auth 가드, ETag 인터셉터, HTTP 예외 필터, 요청 로그(`request-log.ts`), 런타임 |
+| `backend/src/http.ts` | `HttpError`, DB 오류를 계약 `error.code`로 변환, `clientIp()`(`TRUST_PROXY_HOPS`) |
 | `backend/src/limits.ts` | 속도 제한, 지출 상한 |
 | `backend/src/config.ts` | 환경 변수 |
 | `backend/src/db.ts` | 데이터베이스 접속 |
