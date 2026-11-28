@@ -135,7 +135,7 @@ type RsvpSubmitBody = {
 | 404 | `not_found` | 초대장 없음과 같은 404. |
 | 409 | `closed` | 폼을 닫고 마감 문구. |
 | 410 | `revoked` | 공용과 같은 빈 이름 + Turnstile. 이전 이름·응답은 지운다. |
-| 429 | `rate_limited` | 「잠시 후 다시 시도해 주세요」. `Retry-After` 초가 있으면 같이 보여 준다. |
+| 429 | `rate_limited` | 「잠시 후 다시 시도해 주세요」. `Retry-After` 초가 있으면 같이 보여 준다. IP 별 한도의 주소는 제작자 API 계약 9절의 `TRUST_PROXY_HOPS` 를 따른다. 모든 응답에 `X-Request-Id` 가 붙는다(같은 문서 1절). |
 | 503 | `unavailable` | 「지금은 응답을 받을 수 없어요.」 |
 | 그 외 · 네트워크 | | 「전달하지 못했어요. 입력한 내용은 그대로 있어요.」 |
 

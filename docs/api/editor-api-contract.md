@@ -15,6 +15,7 @@
 |---|---|
 | 인증 | `Authorization: Bearer <Supabase access token>` (에디터·업로드 등. 공개 JSON·하객 RSVP·`/health` 는 아래) |
 | 본문 | `Content-Type: application/json` (업로드 PUT 제외) |
+| 요청 id | 요청 헤더 `X-Request-Id`. `[A-Za-z0-9._-]{8,64}` 이면 그대로 받고, 아니면 UUID 를 새로 만든다. 같은 값을 **모든 응답**의 `X-Request-Id` 로 돌려준다(CORS 에 노출). |
 | 성공 시각 | ISO 8601 UTC (`updatedAt` 등) |
 | 식별자 | 초대장 `id` 는 UUID. 공개 주소는 `slug` |
 
@@ -26,6 +27,8 @@
 
 - `GET /health` → 항상 `200 { "status": "ok" }`. DB 를 보지 않는다(liveness).
 - `GET /health/ready` → DB 에 `select 1` 이 2초 안에 되면 `200 { "status": "ok", "checks": { "database": "ok" } }`, 아니면 `503 { "status": "unavailable", "checks": { "database": "fail" } }`. `Cache-Control: no-store`.
+
+요청마다 stdout 에 JSON 한 줄을 남긴다: `ts`, `level`, `msg`, `requestId`, `method`, `route`, `status`, `latencyMs`, `user`. `route` 는 경로 템플릿이고, 실제 경로·쿼리·헤더·본문·IP 는 남기지 않는다. 토큰(`Authorization`, `/s/{token}`, RSVP·업로드 토큰), 이름, 전화번호, 계좌번호가 로그에 들어갈 수 없다. `user` 는 사용자 id 의 HMAC 앞 12자이고, 인증이 없으면 `null` 이다. `REQUEST_LOG=false` 로 끈다.
 
 초대장 한 건을 읽거나 쓰면 응답 헤더 `ETag: "<etag>"` 와 본문 `etag` 를 같이 준다. `etag` 는 사용자가 고칠 수 있는 내용만으로 만든 SHA-256 이다. 본문 필드, 사진 순서·포커스·크롭·필터, 사진 추가·삭제가 들어간다. 사진 변환 상태, 변종 URL, LQIP 처럼 서버만 바꾸는 값은 빠진다. 그래서 변환이 끝나도 `etag` 는 그대로다. 목록의 각 항목도 같은 `etag` 를 가진다. 409 도 헤더와 본문 `etag`·`invitation` 을 준다. 다음 자동 저장의 `If-Match` 는 가장 최근에 받은 `etag` 다. 따옴표 있는 헤더 값과 본문 값 둘 다 받는다. `updatedAt` 은 저장 시각이고 `etag` 와 다르다.
 
@@ -624,7 +627,7 @@ type PublicRsvpRow = {
 | 퍼지 7일 전 (설정 `purge_notice_lead_days`) | `host_notices` 행(대시보드 배너) + `notice_outbox` 행. `purge_notice_sent_at` |
 | 예식일 + 30일 (KST 자정, `purge_delay_days`) | 사진·받는 사람·응답·폐기 토큰 삭제, R2 prefix 삭제, `purged_at`. 퍼지된 발행 초대장은 `static_rebuilds` 에 `unpublish` 를 한 번 넣는다(8.1) |
 | 사용자가 삭제한 뒤 24시간 | 초대장 행까지 삭제 |
-| 익명 사용자 생성 후 30일, 발행 이력이 없음 | `auth.users` 와 초안 삭제 |
+| 익명 사용자 생성 후 7일(`private.app_settings.anon_draft_ttl_days`, 2026-11-28 결정. 이전 30일), 발행 이력이 없음 | `auth.users` 와 초안 삭제. SQL 로 `update private.app_settings set anon_draft_ttl_days = N where id = 1`(1 이상) |
 
 호스트·혼주 연락처와 계좌번호는 일부러 지우지 않는다(2026-11-28 제품 결정). 퍼지 대상은 사진·받는 사람·RSVP 응답·회수 토큰이다. `purge_include_host_contact`·`purge_include_accounts` 는 false 로 둔다. 초대장 행(이름·날짜·인사말)은 남겨 끝난 행사 화면을 만들 수 있게 한다.
 
@@ -664,6 +667,8 @@ type PublicRsvpRow = {
 | claim 티켓 | 사용자 10회/시간 |
 | 받는 사람 추가·링크 다시 만들기 | 사용자 60회/시간 |
 | 하객 RSVP | 하객 계약·백엔드 README 의 값 |
+
+IP 별 한도(초안 생성, 하객 `rsvp-context`·공용 RSVP)의 주소는 `TRUST_PROXY_HOPS` 로 고른다. `0`(기본)은 `X-Forwarded-For` 를 무시하고 소켓 주소를 쓴다. `N`(1–10)은 `X-Forwarded-For` 의 오른쪽에서 N번째 항목이다. 항목이 부족하거나 IP 가 아니면 소켓 주소다. 호스팅이 정해지기 전에는 `0` 으로 둔다. 값이 틀리면 제한을 피하거나 모두가 한 주소로 묶인다.
 
 ## 10. 하객 RSVP 와의 경계
 
