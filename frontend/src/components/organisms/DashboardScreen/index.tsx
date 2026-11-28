@@ -79,7 +79,7 @@ function DashboardBody({ title }: { title: string }) {
             />
           </label>
         ) : null}
-        <AdSlot />
+        {patchAds.data && !patchAds.data.ok ? <p className="ed-error" role="alert">광고 설정을 바꾸지 못했어요</p> : null}
         {session.data?.isAnonymous ? (
           <div className="ed-card ed-stack">
             <p>이 브라우저의 초안만 보여요.</p>
@@ -139,6 +139,7 @@ function DashboardBody({ title }: { title: string }) {
             </li>
           </ul>
         ) : null}
+        <AdSlot />
       </div>
     </main>
   );
