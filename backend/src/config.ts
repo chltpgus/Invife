@@ -10,6 +10,13 @@ export type Config = {
   linkSecret: string;
   publicBaseUrl: string;
   corsOrigins: string[];
+  /**
+   * 우리 앞에 신뢰하는 프록시가 몇 단인가. 기본 0 이면 X-Forwarded-For 를 무시하고 소켓 주소로 속도 제한을 건다.
+   * 호스팅이 정해지면 그 앞단 수를 넣는다(readme 「프록시 뒤에서」). 값이 틀리면 제한을 피하거나 모두가 한 주소로 묶인다.
+   */
+  trustProxyHops: number;
+  /** 요청마다 JSON 한 줄(메서드·경로 템플릿·상태·지연·요청 id·사용자 해시)을 남긴다. REQUEST_LOG=false 로 끈다 */
+  requestLog: boolean;
   dataDir: string;
   /** R2 가 없고 운영이 아닐 때만 GET /inv/... 로 DATA_DIR 사진을 준다 */
   serveLocalMedia: boolean;
@@ -99,6 +106,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
+    trustProxyHops: hops(env.TRUST_PROXY_HOPS),
+    requestLog: (env.REQUEST_LOG ?? 'true').trim().toLowerCase() !== 'false',
     dataDir: env.DATA_DIR || '.data',
     serveLocalMedia: !r2Ready && !production && (env.SERVE_LOCAL_MEDIA ?? 'true').trim().toLowerCase() !== 'false',
     turnstileSecret: env.TURNSTILE_SECRET_KEY ?? '',
@@ -127,4 +136,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       recipientWritesPerHour: num(env.RATE_LIMIT_RECIPIENT_WRITES_PER_HOUR, 60),
     },
   };
+}
+
+/** 0–10 의 정수. 비었거나 이상한 값이면 0(헤더를 믿지 않는다). */
+function hops(value: string | undefined): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 10 ? parsed : 0;
 }

@@ -51,7 +51,7 @@ export async function resetDatabase(admin: pg.Pool): Promise<void> {
       purge_include_host_contact = false,
       purge_include_accounts = false,
       purge_notice_channels = array['dashboard', 'kakao_email'],
-      anon_draft_ttl_days = 30,
+      anon_draft_ttl_days = default,
       hard_delete_after_hours = 24
     where id = 1
   `);
@@ -88,6 +88,8 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     linkSecret: LINK_SECRET,
     publicBaseUrl: 'http://localhost:8787',
     corsOrigins: ['http://localhost:3000'],
+    trustProxyHops: 0,
+    requestLog: false,
     dataDir: process.env.DATA_DIR || '.data-test',
     serveLocalMedia: true,
     turnstileSecret: '',

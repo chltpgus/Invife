@@ -148,7 +148,9 @@ npm run dev
 | `BUDGET_ALERT_INTERVAL_MINUTES` | 서버 안 예산 알림 주기. 기본 15 |
 | `STATIC_REBUILD_TOKEN` | 정적 재생성 워커의 Bearer. 비우면 `GET /v1/rebuilds` 는 404. 브라우저에 넣지 않는다 |
 | `REBUILD_*` | `npm run worker:rebuild` 설정(「6. 정적 재생성 워커」) |
-| `CORS_ORIGINS` | 쉼표로 구분. `Retry-After`를 노출한다 |
+| `TRUST_PROXY_HOPS` | 이 서버 앞에 둔 **신뢰하는 프록시 단 수**. 기본 `0`(X-Forwarded-For 무시, 소켓 주소 사용). 1~10 정수만 받고 그 밖의 값은 0. 「프록시 뒤에서」 |
+| `REQUEST_LOG` | `false` 면 요청 로그를 끈다. 기본 켬(「요청 로그」) |
+| `CORS_ORIGINS` | 쉼표로 구분. `Retry-After`, `X-Request-Id`를 노출한다 |
 | `RATE_LIMIT_*` | 비우면 계약의 기본 횟수 |
 
 `PORT` 기본값은 8787 이다. 애플리케이션 프로세스는 `DATABASE_URL`만 사용한다. `ADMIN_DATABASE_URL`은 마이그레이션·시드·보관 작업에만 전달한다.
@@ -164,6 +166,9 @@ npm run dev
 - `src/jobs/retention.ts`, `src/jobs/budget.ts`: 보관 작업(드라이런 포함)과 예산 알림 발송. CLI는 `run-retention.ts`, `run-budget.ts`
 - `src/notify/notifier.ts`: 발송 자리. 기본 `LogNotifier`(보내지 않음), 웹훅이 있으면 `WebhookNotifier`
 - `src/shared/auth.guard.ts`: Supabase Bearer JWT와 익명 세션 검증. 어드민 판단은 기존 DB 경계의 `app_metadata.role`
+- `src/shared/request-log.ts`: 요청마다 JSON 한 줄 로그와 `X-Request-Id`(「요청 로그」)
+- `src/http.ts`: `clientIp()` 가 `TRUST_PROXY_HOPS` 로 IP별 제한 키를 고른다(「프록시 뒤에서」)
+- `scripts/load-test.ts`, `scripts/security-check.ts`: 수동 부하 시험·보안 점검(「수동 점검」). CI 에서 돌리지 않는다
 - `src/shared/etag.interceptor.ts`: 에디터 응답의 계약 `ETag`
 - `src/shared/http.filter.ts`: `HttpError`·Postgres 오류·잘못된 JSON·Nest 프레임워크 예외(없는 경로는 `404 not_found`)를 계약의 `error.code` 형태로 변환
 - `src/health/health.module.ts`: `GET /health`(살아 있음), `GET /health/ready`(DB 확인)
@@ -172,6 +177,55 @@ npm run dev
 - `src/rebuild/worker.ts`, `src/scripts/rebuild-worker.ts`: 로컬 정적 재생성 워커
 - `src/scripts/local-role.ts`: 로컬 `invife_app` LOGIN·비밀번호
 - `src/editor/service.ts`, `src/guest/service.ts`: 기존 계약·트랜잭션·RLS 호출을 유지하는 도메인 서비스
+
+## 요청 로그
+
+요청마다 stdout 에 JSON 한 줄을 남긴다. 응답이 끝날 때 한 번이다.
+
+```json
+{"ts":"2026-11-28T12:00:00.000Z","level":"info","msg":"request","requestId":"…","method":"POST","route":"/functions/v1/rsvp","status":200,"latencyMs":12.3,"user":"1a2b3c4d5e6f"}
+```
+
+- `route` 는 Express 경로 **템플릿**이다(`/v1/editor/uploads/:token`). 실제 경로·쿼리·헤더·본문·IP 는 남기지 않아서 슬러그, `/s/{token}`·RSVP 토큰, 이름, 전화번호, 계좌번호, `Authorization` 이 로그에 들어갈 수 없다. 라우트가 없으면 `(unmatched)`.
+- `user` 는 사용자 id 를 `INVIFE_LINK_SECRET` 키로 HMAC-SHA256 한 앞 12자(로그끼리 같은 사용자를 묶을 수는 있지만 id 를 알 수 없다). 인증이 없으면 `null`.
+- `requestId` 는 `X-Request-Id` 가 `[A-Za-z0-9._-]{8,64}` 이면 그대로, 아니면 UUID 를 새로 만든다. 같은 값을 응답 `X-Request-Id` 헤더로 돌려준다(CORS 에도 노출).
+- `REQUEST_LOG=false` 로 끈다. 헤더는 계속 붙는다. 테스트(`test/launch-prep.test.ts`)가 민감한 값이 로그에 없는 것을 확인한다.
+
+## 프록시 뒤에서
+
+IP 별 제한(`rsvp-context` 분당, 공용 RSVP, 비회원 초안 생성)은 `clientIp()` 가 고른 주소로 건다. 클라이언트가 보낸 `X-Forwarded-For` 는 마음대로 쓸 수 있어서, 기본(`TRUST_PROXY_HOPS=0`)은 이 헤더를 **무시하고** 소켓 주소를 쓴다.
+
+| `TRUST_PROXY_HOPS` | 쓰는 주소 |
+|---|---|
+| `0`(기본) | 소켓 주소. `::ffff:1.2.3.4` 는 `1.2.3.4` 로 맞춘다 |
+| `N`(1~10) | `X-Forwarded-For` 의 **오른쪽에서 N번째** 항목 |
+| 항목이 N개보다 적거나 IP 가 아님 | 소켓 주소 |
+
+- 서버에 직접 붙는 환경(로컬, 프록시 없음)은 `0`.
+- 앞에 프록시가 N단 있고 각 단이 자기가 본 주소를 `X-Forwarded-For` 오른쪽에 덧붙인다면 `N`. 프록시 단 수는 호스팅이 정해진 뒤에 호스팅 문서로 확인해서 넣는다. **호스팅 전에는 `0` 으로 둔다.**
+- 틀린 값의 결과: 실제보다 크면(`0` 이어야 하는데 `1`) 클라이언트가 `X-Forwarded-For` 를 바꿔 제한을 피한다. 실제보다 작으면(프록시가 있는데 `0`) 모든 요청이 프록시 주소 하나로 묶여 한 사람이 쓴 횟수가 모두를 막는다.
+- 확인은 `npm run security:check` 의 X-Forwarded-For 항목이다(아래).
+
+## 수동 점검
+
+둘 다 의존성 없이 Node 20 `fetch` 로 돌고 CI 에서 돌리지 않는다. 실행 중인 서버를 가리킨다.
+
+```bash
+# 부하 시험: public 목록·상세, rsvp-context, 공용 RSVP 제출
+npm run load:test -- --base http://localhost:8787 --duration 20 --concurrency 20 [--scenario all|public|context|rsvp] [--slug <공개 슬러그>] [--max-p95-ms 300]
+
+# 보안 점검: 헤더, 없는 경로 404, 에디터 인증, 어드민 403, CORS, X-Forwarded-For 위조
+CHECK_USER_TOKEN=<어드민이 아닌 사용자의 access token> npm run security:check -- --base http://localhost:8787 [--context-limit 60] [--skip-xff]
+```
+
+- 부하 시험은 처리량·지연을 보려는 것이어서 **시험용 서버를 `RATE_LIMIT_CONTEXT_PER_MINUTE`, `RATE_LIMIT_PUBLIC_PER_10_MIN`, `RATE_LIMIT_PUBLIC_PER_HOUR` 를 크게 올려 띄워서** 돌린다. 기본 한도에서는 429 가 대부분이다(429 는 오류가 아니라 따로 센다). 5xx·네트워크 오류가 있거나 p95 가 `--max-p95-ms` 를 넘으면 종료 코드 1.
+- `rsvp` 시나리오는 응답 행을 실제로 만든다. `localhost` 가 아닌 주소는 `--allow-remote` 없이는 멈춘다. **운영 DB 에 돌리지 않는다.**
+- 보안 점검의 X-Forwarded-For 항목은 헤더를 바꿔 가며 `rsvp-context` 를 `--context-limit`+10 번 부른다. 429 가 오면 통과(헤더를 무시함)다. `TRUST_PROXY_HOPS≠0` 인 서버에 직접 붙으면 실패하는 것이 맞다. 프록시 뒤 서버는 프록시 주소로 점검하고 `--skip-xff` 로 끈다.
+- 어드민 403 점검은 `CHECK_USER_TOKEN` 이 있을 때만 한다. 토큰은 환경 변수로만 받고 출력하지 않는다.
+
+## 백업·복구
+
+백업 종류, `pg_dump` 절차, R2 사진 백업, 복구 훈련 체크리스트는 [docs/backup-restore.md](docs/backup-restore.md)다. 플랫폼 백업(Supabase 일일 백업·PITR)과 별개로, 앱 데이터만 담은 논리 덤프를 정기적으로 받아 다른 곳에 둔다. `INVIFE_LINK_SECRET` 은 DB 백업으로 복구되지 않으니 비밀 관리자에 따로 보관한다.
 
 ## 운영 배포
 
@@ -208,7 +262,7 @@ R2가 없으면 파일은 `DATA_DIR` 아래 `inv/{invitationId}/{photoId}/`에 �
 - 채널 기본값은 `dashboard`, `kakao_email`. 대시보드 배너(`host_notices`)는 항상 쌓인다. 이메일은 `auth.users.email`이 있고 `KAKAO_EMAIL_WEBHOOK`이 있을 때만 `WebhookNotifier`가 보낸다. 없으면 로그만 남기고 `skipped`. 카카오 계정은 이메일이 없을 수 있다. 실제 채널(이메일 발송 서비스·카카오 알림·인앱만)은 아직 정하지 않았다. 정해지면 `Notifier` 구현만 바꾼다.
 - **호스트·혼주 전화번호와 계좌번호는 일부러 지우지 않는다.** 2026-11-28에 정한 제품 결정이며 TODO가 아니다. 이를 켜는 환경 변수는 없고, `purge_include_host_contact`·`purge_include_accounts`는 `false`로 둔다. 켜려면 새 제품 결정이 먼저다. 30일 뒤에 지우는 것은 사진·받는 사람 명단·RSVP 응답·회수된 토큰이다.
 - 초안이 아닌 초대장의 소프트 삭제는 `hard_delete_after_hours`(기본 24) 뒤에 행을 지운다.
-- 초안만 가진 익명 사용자는 `anon_draft_ttl_days`(기본 30) 뒤에 지운다.
+- 초안만 가진 익명 사용자(발행 이력 없음)는 `private.app_settings.anon_draft_ttl_days`(기본 **7일**, 2026-11-28 결정. 이전 30일) 뒤에 지운다. 바꾸려면 SQL로 `update private.app_settings set anon_draft_ttl_days = N where id = 1`(1 이상).
 
 `pg_cron`으로 SQL만 부르면 R2 객체 삭제, 정적 페이지 내리기 큐, 안내 발송이 빠진다. 운영에서는 `npm run job:retention` 또는 `JOBS_IN_PROCESS=true`를 쓴다. 아래는 노드 작업을 돌릴 수 없을 때의 임시 방법이다. 03:00 KST = 18:00 UTC.
 

@@ -11,4 +11,6 @@ export type AppDeps = {
   now?: () => Date;
   verifyTurnstile?: (token: string, ip: string) => Promise<'ok' | 'failed' | 'unavailable'>;
   schedule?: (task: () => Promise<void>) => void;
+  /** 요청 로그 한 줄(JSON 문자열)을 받는 곳. 기본은 stdout */
+  log?: (line: string) => void;
 };

@@ -71,3 +71,34 @@ test('예식 30일 뒤 사진·하객만 지우고 연락처와 계좌는 설정
   expect(cleared.rows[0]?.groom_phone).toBe('');
   expect((await admin.query('select id from invitation_accounts where invitation_id = $1', [invitation])).rowCount).toBe(0);
 });
+
+test('비회원 초안은 기본 7일 뒤에 지우고, 발행 이력이 있거나 7일 안이면 남긴다', async () => {
+  const setting = await admin.query<{ anon_draft_ttl_days: number }>('select anon_draft_ttl_days from private.app_settings where id = 1');
+  expect(setting.rows[0]?.anon_draft_ttl_days).toBe(7);
+
+  const now = new Date('2026-11-17T03:00:00.000Z');
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const old = randomUUID();
+  const fresh = randomUUID();
+  const withHistory = randomUUID();
+  for (const [id, age] of [[old, 8], [fresh, 6], [withHistory, 8]] as const) {
+    await insertUser(admin, id, true, null);
+    await admin.query('update auth.users set created_at = $2 where id = $1', [id, daysAgo(age)]);
+    await admin.query(`insert into invitations (owner_id, status) values ($1, $2)`, [id, id === withHistory ? 'published' : 'draft']);
+  }
+
+  const stats = await runRetention(pool, storage, { now });
+  expect(stats.expiredDraftInvitationIds).toHaveLength(1);
+  const users = await admin.query<{ id: string }>('select id from auth.users where id = any($1)', [[old, fresh, withHistory]]);
+  expect(users.rows.map((row) => row.id).sort()).toEqual([fresh, withHistory].sort());
+
+  // 설정으로 바꿀 수 있다: 30일이면 8일 된 초안도 남는다.
+  const again = randomUUID();
+  await insertUser(admin, again, true, null);
+  await admin.query('update auth.users set created_at = $2 where id = $1', [again, daysAgo(8)]);
+  await admin.query(`insert into invitations (owner_id, status) values ($1, 'draft')`, [again]);
+  await admin.query('update private.app_settings set anon_draft_ttl_days = 30 where id = 1');
+  const kept = await runRetention(pool, storage, { now });
+  expect(kept.expiredDraftInvitationIds).toHaveLength(0);
+  expect((await admin.query('select 1 from auth.users where id = $1', [again])).rowCount).toBe(1);
+});
