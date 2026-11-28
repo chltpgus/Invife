@@ -14,58 +14,115 @@
 
 ## 로컬에서 돌리기
 
-의존성:
+권장 흐름은 **Supabase CLI 하나**다. `npx supabase start` 가 마이그레이션과 `supabase/seed.sql` 을 직접 적용하므로 `npm run db:migrate` 는 돌리지 않는다(돌려도 `supabase_migrations.schema_migrations` 를 읽고 건너뛴다). `db:migrate` 는 Docker 없이 순정 Postgres 를 쓸 때와 운영 적용용이다.
+
+### 1. 준비
+
+- Node 20 이상, Docker(Docker Desktop 또는 엔진)
+- 카카오 로그인까지 볼 때만: `supabase start` 를 띄우는 셸에 `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET` 을 export 한다. `supabase/config.toml` 이 `env(KAKAO_CLIENT_ID)`, `env(KAKAO_CLIENT_SECRET)` 로 **셸 환경에서** 읽는다. `.env` 파일이 아니다. 기본은 `[auth.external.kakao] enabled = false` 라 없어도 뜬다.
 
 ```bash
 cd backend
 npm install
+cp .env.example .env
 ```
 
-### Supabase CLI (Docker 가 있을 때)
+### 2. Supabase 띄우기
 
 ```bash
-npx supabase start
-npx supabase status
+npx supabase start     # Postgres 54322, API 54321, Studio 54323. 마이그레이션·seed.sql 적용
+npx supabase status    # API URL, DB URL, JWT secret
 ```
 
-`supabase/config.toml`은 익명 로그인과 manual linking을 켜 둔다. 나온 DB URL·JWT secret을 `.env`에 넣는다. 예시는 `.env.example`.
+`.env` 에 `SUPABASE_URL=http://127.0.0.1:54321` 과 `SUPABASE_JWT_SECRET`(status 의 JWT secret)을 넣는다. 서버는 HS256 토큰은 JWT secret 으로, ES256/RS256 토큰은 `SUPABASE_URL/auth/v1/.well-known/jwks.json` 으로 검증하므로 CLI 버전이 어느 쪽으로 서명해도 된다.
+
+DB 를 처음부터 다시: `npx supabase db reset`(마이그레이션·seed 를 다시 적용). 그 뒤 3·4 를 다시 한다.
+
+### 3. 앱 역할 로그인 켜기 (로컬 전용)
+
+마이그레이션은 `invife_app` 을 **NOLOGIN·비밀번호 없이** 만든다. 운영 비밀번호를 SQL 에 넣지 않기 위해서다. 로컬에서만 다음으로 LOGIN 과 비밀번호를 켠다.
 
 ```bash
-npm run db:migrate
+set -a; . ./.env; set +a      # 또는 직접 export
+npm run db:local-role         # ADMIN_DATABASE_URL 로 접속해 INVIFE_APP_PASSWORD 를 설정
+```
+
+`INVIFE_APP_PASSWORD` 는 `DATABASE_URL` 의 비밀번호와 같아야 한다(예시는 둘 다 `invife_app`). 스크립트는 `NODE_ENV=production` 이거나 `ADMIN_DATABASE_URL` 이 localhost·127.0.0.1·유닉스 소켓이 아니면 멈춘다. 운영 `invife_app` 비밀번호는 Supabase 콘솔·비밀 관리자에서 따로 정한다.
+
+### 4. 데모 데이터
+
+```bash
 npm run seed:demo
-npm run dev
 ```
 
-`npm run dev`와 `npm run start:dev`는 파일 변경을 감시한다. CI와 운영 빌드는 다음 명령을 쓴다.
+`INVIFE_LINK_SECRET` 으로 개인·공용 RSVP 토큰 해시를 만들어 넣는다. 출력의 링크를 프론트에서 연다.
+
+### 5. 서버
+
+```bash
+npm run dev                  # 파일 감시. http://localhost:8787
+curl localhost:8787/health         # 살아 있음: 200 {"status":"ok"}
+curl localhost:8787/health/ready   # DB 까지: 200, DB 가 안 되면 503
+```
+
+`INVIFE_PUBLIC_BASE_URL` 을 비우면 `http://localhost:${PORT}` 다. R2 를 설정하지 않은 개발 환경에서는 업로드한 사진을 이 서버가 `GET /inv/{invitationId}/{photoId}/{w400|w800|w1600}.webp` 로 준다(`DATA_DIR` 에서 읽음, 원본은 주지 않음, `NODE_ENV=production`·R2 설정·`SERVE_LOCAL_MEDIA=false` 면 404). 프론트는 `NEXT_PUBLIC_R2_BASE_URL=http://localhost:8787` 로 둔다.
+
+### 6. 정적 재생성 워커
+
+하객 페이지 `/i/{slug}/` 는 프론트 정적 빌드다. 발행·반영·발행 취소·삭제가 큐에 쌓이면 워커가 빌드를 다시 돌린다. 서버와 워커에 같은 `STATIC_REBUILD_TOKEN` 을 둔다.
+
+```bash
+# 서버 .env 에 STATIC_REBUILD_TOKEN=local-rebuild-token 을 넣고 다시 띄운 뒤
+STATIC_REBUILD_TOKEN=local-rebuild-token npm run worker:rebuild           # 5초마다 폴링
+STATIC_REBUILD_TOKEN=local-rebuild-token npm run worker:rebuild -- --once # 한 번만
+```
+
+한 번의 폴링은 이렇다.
+
+1. `GET {API}/v1/rebuilds?limit=100` (`Authorization: Bearer $STATIC_REBUILD_TOKEN`)
+2. `unpublish`·`delete` 는 `{REBUILD_OUT_DIR}/i/{slug}/` 를 바로 지운다. `publish`·`apply` 는 `documentPath` 가 열리는지 본다.
+3. 배치마다 한 번 `REBUILD_COMMAND`(기본 `npm run build`)를 `REBUILD_CWD`(기본 `../frontend`)에서 돌린다. 환경에 `NEXT_PUBLIC_DATA_SOURCE=api`, `NEXT_PUBLIC_API_BASE_URL={API}`, `NEXT_PUBLIC_R2_BASE_URL={API}`(이미 있으면 그 값)를 넣는다. 프론트 빌드는 `GET /v1/invitations` 의 slug 마다 `GET /v1/invitations/{slug}` 를 받아 `out/i/{slug}/` 를 만든다.
+4. 명령이 성공하면 `POST /v1/rebuilds/ack {"ids":[...]}`. 실패하면 ack 하지 않아 다음 폴링에서 다시 한다.
+
+| 이름 | 기본 | 뜻 |
+|---|---|---|
+| `REBUILD_API_BASE_URL` | `INVIFE_PUBLIC_BASE_URL`, 없으면 `http://localhost:${PORT}` | 큐와 공개 JSON 을 읽을 API |
+| `REBUILD_CWD` | `../frontend` | 빌드 명령을 돌릴 폴더 |
+| `REBUILD_OUT_DIR` | `{REBUILD_CWD}/out` | 지울 정적 출력 폴더 |
+| `REBUILD_COMMAND` | `npm run build` | `none` 이면 지우기와 ack 만 |
+| `REBUILD_POLL_MS` | `5000` | 폴링 주기(최소 1000) |
+
+빌드된 사이트는 `npx serve ../frontend/out` 처럼 정적 서버로 연다. 이 워커는 로컬·단일 서버용이다. 운영 배포(CDN 업로드 등)는 같은 계약으로 따로 만든다.
+
+### 7. 빌드·검사
 
 ```bash
 npm run typecheck
 npm test
-npm run build
+npm run build      # dist/index.js (Node 20 ESM)
 npm start
 ```
 
-`npm run build`는 Node 20용 ESM을 `dist/index.js`로 만들고, `npm start`가 그 파일을 장기 실행한다.
-
 마이그레이션은 **슈퍼유저**로 적용한다. `security definer` 함수 소유자가 테이블 소유자가 아니면 하객 RPC가 RLS에 막힌다. `ADMIN_DATABASE_URL`이 그 접속이다. 앱 런타임은 `DATABASE_URL`의 `invife_app`(NOINHERIT, RLS 적용)이다.
 
-`supabase/testing/auth-stub.sql`은 순정 Postgres용이다. `auth.uid()`가 이미 있으면 마이그레이션 스크립트가 이 파일을 건너뛴다. 실제 Supabase에 적용하면 `auth.uid()`가 바뀐다.
+### Docker 없이 (순정 Postgres)
 
-### Docker 없이 (이 저장소의 자동 테스트와 같은 방법)
-
-Postgres 16과 역할 `invife_app`(로그인, 비밀번호 `invife_app`)만 있으면 된다.
+Postgres 16 이상이면 된다. `supabase/testing/auth-stub.sql` 이 `auth` 스키마 흉내를 낸다(`auth.uid()` 가 이미 있으면 건너뛴다. 실제 Supabase 에 적용하지 않는다).
 
 ```bash
-export ADMIN_DATABASE_URL=postgres://ubuntu@/invife_test?host=/var/run/postgresql
-export DATABASE_URL=postgres://invife_app:invife_app@127.0.0.1:5432/invife_test
+export ADMIN_DATABASE_URL=postgres://$USER@/invife_dev?host=/var/run/postgresql
+export DATABASE_URL=postgres://invife_app:invife_app@127.0.0.1:5432/invife_dev
+export INVIFE_APP_PASSWORD=invife_app
 export SUPABASE_JWT_SECRET=local-dev-jwt-secret-change-me
 export INVIFE_LINK_SECRET=local-dev-link-secret-change-me
+createdb invife_dev
 npm run db:migrate
-npm test
+npm run db:local-role
+npm run seed:demo
 npm run dev
 ```
 
-`npm test`는 `invife_test` 데이터베이스를 지우고 다시 만든다. 로컬 Postgres의 `ubuntu` 슈퍼유저와 유닉스 소켓(`/var/run/postgresql`)을 쓴다.
+이 방법에는 Supabase Auth 가 없어 브라우저 로그인은 안 된다. API 는 `SUPABASE_JWT_SECRET` 으로 직접 서명한 토큰으로 부른다.
 
 ## 환경 변수
 
@@ -73,7 +130,12 @@ npm run dev
 |---|---|
 | `DATABASE_URL` | 앱 역할 `invife_app` |
 | `ADMIN_DATABASE_URL` | 마이그레이션·시드·보관 작업의 슈퍼유저 |
-| `SUPABASE_JWT_SECRET` | Auth 가 서명하는 access token 검증 |
+| `SUPABASE_JWT_SECRET` | 레거시 HS256 access token 검증. 비우면 HS256 토큰을 거절 |
+| `SUPABASE_URL` | 있으면 ES256/RS256 토큰을 `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` 으로 검증(10분 캐시, `kid` 로 키 선택) |
+| `SUPABASE_JWKS_URL` | JWKS 주소를 직접 지정(선택) |
+| `INVIFE_APP_PASSWORD` | `npm run db:local-role` 만 읽는 로컬 `invife_app` 비밀번호. 서버는 읽지 않는다 |
+| `INVIFE_PUBLIC_BASE_URL` | 이 API 의 공개 주소. 비우면 `http://localhost:${PORT}` |
+| `SERVE_LOCAL_MEDIA` | `false` 면 개발에서도 `GET /inv/...` 를 끈다. 운영·R2 에서는 늘 꺼짐 |
 | `INVIFE_LINK_SECRET` | 개인·공용 RSVP 토큰 HMAC. DB에는 SHA-256만 저장 |
 | `TURNSTILE_SECRET_KEY` | 하객 공용 초대장·공용 RSVP 링크의 첫 제출 검증. 비우면 로컬에서 검사를 생략. 운영에서는 필수. 비회원 초안은 이 서버가 아니라 Supabase Auth CAPTCHA 가 맡는다 |
 | `R2_*` | 넷이 모두 있으면 서명 URL. 아니면 `PUT /v1/editor/uploads/:token` |
@@ -84,10 +146,11 @@ npm run dev
 | `RETENTION_DRY_RUN` | `true`면 보관 작업을 롤백 모드로만 돈다. 아무것도 지우지 않는다 |
 | `BUDGET_ALERT_INTERVAL_MINUTES` | 서버 안 예산 알림 주기. 기본 15 |
 | `STATIC_REBUILD_TOKEN` | 정적 재생성 워커의 Bearer. 비우면 `GET /v1/rebuilds` 는 404. 브라우저에 넣지 않는다 |
+| `REBUILD_*` | `npm run worker:rebuild` 설정(「6. 정적 재생성 워커」) |
 | `CORS_ORIGINS` | 쉼표로 구분. `Retry-After`를 노출한다 |
 | `RATE_LIMIT_*` | 비우면 계약의 기본 횟수 |
 
-`PORT` 기본값은 `.env.example`을 따른다. 애플리케이션 프로세스는 `DATABASE_URL`만 사용한다. `ADMIN_DATABASE_URL`은 마이그레이션·시드·보관 작업에만 전달한다.
+`PORT` 기본값은 8787 이다. 애플리케이션 프로세스는 `DATABASE_URL`만 사용한다. `ADMIN_DATABASE_URL`은 마이그레이션·시드·보관 작업에만 전달한다.
 
 ## NestJS 구조
 
@@ -101,7 +164,12 @@ npm run dev
 - `src/notify/notifier.ts`: 발송 자리. 기본 `LogNotifier`(보내지 않음), 웹훅이 있으면 `WebhookNotifier`
 - `src/shared/auth.guard.ts`: Supabase Bearer JWT와 익명 세션 검증. 어드민 판단은 기존 DB 경계의 `app_metadata.role`
 - `src/shared/etag.interceptor.ts`: 에디터 응답의 계약 `ETag`
-- `src/shared/http.filter.ts`: `HttpError`·Postgres 오류·잘못된 JSON을 계약의 `error.code` 형태로 변환
+- `src/shared/http.filter.ts`: `HttpError`·Postgres 오류·잘못된 JSON·Nest 프레임워크 예외(없는 경로는 `404 not_found`)를 계약의 `error.code` 형태로 변환
+- `src/health/health.module.ts`: `GET /health`(살아 있음), `GET /health/ready`(DB 확인)
+- `src/media/media.module.ts`: 개발 전용 `GET /inv/...` 로컬 사진
+- `src/auth/jwt.ts`: HS256(secret)·ES256/RS256(JWKS) 토큰 검증
+- `src/rebuild/worker.ts`, `src/scripts/rebuild-worker.ts`: 로컬 정적 재생성 워커
+- `src/scripts/local-role.ts`: 로컬 `invife_app` LOGIN·비밀번호
 - `src/editor/service.ts`, `src/guest/service.ts`: 기존 계약·트랜잭션·RLS 호출을 유지하는 도메인 서비스
 
 ## 운영 배포
@@ -163,7 +231,7 @@ select cron.schedule(
 
 1. 대시보드에서 Anonymous sign-ins 와 Manual linking(베타)을 켠다. 로컬은 `supabase/config.toml` 의 `enable_anonymous_sign_ins`, `enable_manual_linking` 이다. 셀프 호스트 Manual linking 은 `GOTRUE_SECURITY_MANUAL_LINKING_ENABLED=true`.
 2. Kakao provider 를 켠다. `client_id` 는 카카오 REST API 키(로그인용)다. 브라우저 번들에 넣지 않는다. 리다이렉트 URI 는 `https://<project>.supabase.co/auth/v1/callback` 이다. 추가 허용 주소에 프론트 `/edit/{id}/publish` 를 넣는다.
-3. 이 서버의 `SUPABASE_JWT_SECRET` 은 Auth 가 HS256 으로 서명하는 레거시 JWT secret 과 같아야 한다. 비대칭 signing key 만 켠 프로젝트는 이 서버가 검증하지 않는다.
+3. 토큰 검증: 헤더 `alg` 가 HS256 이면 `SUPABASE_JWT_SECRET`(레거시 JWT secret), ES256·RS256 이면 `SUPABASE_URL` 의 JWKS(`/auth/v1/.well-known/jwks.json`)에서 `kid` 로 고른 공개 키다. JWKS 는 10분 캐시하고, 모르는 `kid` 가 오면 30초 간격 이내로만 다시 받는다. 새 signing key 로 바꾸기 전에 `SUPABASE_URL` 을 넣어 둔다. 그 밖의 `alg` 는 401 이다.
 4. 익명 초안을 잇는 순서와, 이미 가입된 카카오 계정의 claim 티켓은 [`docs/api/editor-api-contract.md`](../docs/api/editor-api-contract.md) 3.2 다.
 
 ## 비회원 초안 Turnstile
@@ -177,7 +245,7 @@ select cron.schedule(
 
 ## 정적 초대장
 
-발행·반영·발행 취소·삭제는 `static_rebuilds` 에 한 줄 남기고 응답에 `staticRebuild` 를 준다. 워커는 `STATIC_REBUILD_TOKEN` 으로 `GET /v1/rebuilds` 를 보고 공개 JSON 을 받아 `/i/{slug}/index.html` 을 다시 쓴 뒤 `POST /v1/rebuilds/ack` 한다. 하객 HTML 은 DB 를 읽지 않는다. 절차는 제작자 계약 8.1 이다. 보관 작업이 퍼지한 발행 초대장은 공개 JSON 이 404 가 되므로 같은 큐에 `unpublish` 를 한 번 넣는다.
+발행·반영·발행 취소·삭제는 `static_rebuilds` 에 한 줄 남기고 응답에 `staticRebuild` 를 준다. 워커는 `STATIC_REBUILD_TOKEN` 으로 `GET /v1/rebuilds` 를 보고 공개 JSON 을 받아 `/i/{slug}/index.html` 을 다시 쓴 뒤 `POST /v1/rebuilds/ack` 한다. 로컬 워커는 `npm run worker:rebuild`(「6. 정적 재생성 워커」)다. 하객 HTML 은 DB 를 읽지 않는다. 절차는 제작자 계약 8.1 이다. 보관 작업이 퍼지한 발행 초대장은 공개 JSON 이 404 가 되므로 같은 큐에 `unpublish` 를 한 번 넣는다.
 
 `spend_cap_cents`가 null이면 막지 않는다. 값을 두면 월 추정 비용이 상한 이상일 때 초안 생성과 사진 서명이 `503 spend_cap`이다. RSVP는 막지 않는다. 50/80/100%에서 `budget_alerts`에 한 번씩 남기고, `npm run job:budget`(또는 서버 안 작업)이 `BUDGET_ALERT_WEBHOOK`으로 한 번 보낸다. 수신처 URL은 배포 때 받는다.
 
@@ -206,5 +274,26 @@ select cron.schedule(
 npm test
 npm run typecheck
 ```
+
+`npm test` 는 테스트 DB(기본 `invife_test`)를 **지우고 다시 만든다**. 슈퍼유저로 접속하고, 역할 `invife_app` 이 없으면 만들고 LOGIN·비밀번호를 켠다. 접속은 환경 변수로 고른다.
+
+| 이름 | 기본 |
+|---|---|
+| `TEST_PGHOST` | `/var/run/postgresql` (유닉스 소켓 폴더 또는 호스트) |
+| `TEST_PGPORT` | `5432` (CI 와 같음) |
+| `TEST_PGUSER` / `TEST_PGPASSWORD` | `ubuntu` / 없음 |
+| `TEST_PGDATABASE` | `invife_test` |
+| `TEST_APP_HOST` / `TEST_APP_PASSWORD` | `127.0.0.1` / `invife_app` (`invife_app` 이 TCP 로 붙는 곳) |
+
+기본값은 CI(`sudo -u ubuntu npm test`, 5432)에 맞춰 두었다. 로컬에서는 5432 에 다른 Postgres 가 있을 수 있으니 **테스트 전용 Postgres 를 다른 포트(예: 55432)에 띄우고 `TEST_PGPORT` 로 고르는 것을 권한다.** `supabase start` 의 DB(54322)를 가리키지 않는다. 예:
+
+```bash
+initdb -D ~/pg-invife-test -U "$USER" --auth=trust
+pg_ctl -D ~/pg-invife-test -o "-p 55432 -k /tmp" -l ~/pg-invife-test.log start
+TEST_PGHOST=/tmp TEST_PGPORT=55432 TEST_PGUSER="$USER" npm test
+```
+
+Docker 라면 `docker run -d --name invife-test-pg -p 55432:5432 -e POSTGRES_USER=postgres -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16` 뒤 `TEST_PGHOST=127.0.0.1 TEST_PGPORT=55432 TEST_PGUSER=postgres npm test`.
+
 
 RLS는 `invife_app`으로 `set local role authenticated` 한 뒤 본다. 슈퍼유저는 RLS를 통과하므로 권한 단정에 쓰지 않는다.

@@ -13,10 +13,12 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:local-role": "tsx src/scripts/local-role.ts",
     "seed:demo": "tsx src/scripts/seed-demo.ts",
     "job:retention": "tsx src/jobs/run-retention.ts",
     "job:retention:dry-run": "tsx src/jobs/run-retention.ts --dry-run",
     "job:budget": "tsx src/jobs/run-budget.ts",
+    "worker:rebuild": "tsx src/scripts/rebuild-worker.ts",
     "job:photos": "tsx src/jobs/run-photos.ts"
   },
   "dependencies": {
