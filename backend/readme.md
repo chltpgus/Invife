@@ -77,7 +77,12 @@ npm run dev
 | `INVIFE_LINK_SECRET` | 개인·공용 RSVP 토큰 HMAC. DB에는 SHA-256만 저장 |
 | `TURNSTILE_SECRET_KEY` | 비우면 로컬에서 검사를 생략. 운영에서는 필수 |
 | `R2_*` | 넷이 모두 있으면 서명 URL. 아니면 `PUT /v1/editor/uploads/:token` |
-| `KAKAO_EMAIL_WEBHOOK` | 비우면 삭제 안내 메일은 outbox에 `skipped` |
+| `KAKAO_EMAIL_WEBHOOK` | 호스트 삭제 안내 발송 웹훅. 비우면 로그만 남기고 outbox는 `skipped`. 채널은 미정 |
+| `BUDGET_ALERT_WEBHOOK` | 운영 예산 알림(50·80·100%) 웹훅. 비우면 로그만 남기고 `skipped` |
+| `JOBS_IN_PROCESS` | `true`면 이 서버가 보관 작업·예산 알림을 직접 돈다. 기본 `false`(외부 cron) |
+| `RETENTION_HOUR_KST` | 서버 안 보관 작업 시각. 기본 3 |
+| `RETENTION_DRY_RUN` | `true`면 보관 작업을 롤백 모드로만 돈다. 아무것도 지우지 않는다 |
+| `BUDGET_ALERT_INTERVAL_MINUTES` | 서버 안 예산 알림 주기. 기본 15 |
 | `STATIC_REBUILD_TOKEN` | 정적 재생성 워커의 Bearer. 비우면 `GET /v1/rebuilds` 는 404. 브라우저에 넣지 않는다 |
 | `CORS_ORIGINS` | 쉼표로 구분. `Retry-After`를 노출한다 |
 | `RATE_LIMIT_*` | 비우면 계약의 기본 횟수 |
@@ -91,6 +96,9 @@ npm run dev
 - `src/editor/editor.module.ts`: 세션, 초대장, 자동 저장, 발행, 설정, 명단, 정적 재생성 큐 controller/service
 - `src/photos/photos.module.ts`: 업로드, 비동기 변환, 사진 상태 controller/service
 - `src/public-invitations/public-invitations.module.ts`: 인증 없는 공개 목록·상세
+- `src/jobs/jobs.module.ts`: `JOBS_IN_PROCESS=true`일 때 보관 작업(매일)·예산 알림(주기)을 advisory lock 안에서 돈다
+- `src/jobs/retention.ts`, `src/jobs/budget.ts`: 보관 작업(드라이런 포함)과 예산 알림 발송. CLI는 `run-retention.ts`, `run-budget.ts`
+- `src/notify/notifier.ts`: 발송 자리. 기본 `LogNotifier`(보내지 않음), 웹훅이 있으면 `WebhookNotifier`
 - `src/shared/auth.guard.ts`: Supabase Bearer JWT와 익명 세션 검증. 어드민 판단은 기존 DB 경계의 `app_metadata.role`
 - `src/shared/etag.interceptor.ts`: 에디터 응답의 계약 `ETag`
 - `src/shared/http.filter.ts`: `HttpError`·Postgres 오류·잘못된 JSON을 계약의 `error.code` 형태로 변환
@@ -102,7 +110,7 @@ npm run dev
 2. 런타임 이미지에는 production 의존성, `dist/`, `package.json`, `package-lock.json`을 둔다.
 3. 위 환경 변수를 주입하고 `npm start`를 실행한다. 프로세스는 HTTP 포트를 계속 열고 있어야 하며, 플랫폼의 restart policy를 켠다.
 4. 같은 리전에 Supabase와 R2를 두고, 종료 시 정상 종료 시간을 준다. 사진 변환은 API 프로세스 안에서 예약되므로 요청 직후 프로세스를 동결하는 serverless 환경은 지원하지 않는다.
-5. `npm run job:photos`와 `npm run job:retention`은 별도 스케줄러에서 같은 릴리스 이미지로 실행한다.
+5. `npm run job:photos`, `npm run job:retention`(매일 03:00 KST), `npm run job:budget`(15분마다)은 별도 스케줄러에서 같은 릴리스 이미지로 실행한다. 스케줄러가 없으면 `JOBS_IN_PROCESS=true`로 이 서버가 직접 돈다. 둘 다 켜도 advisory lock 으로 한 번만 돈다.
 
 프록시는 원래 `Host`, `Authorization`, `Content-Type`, `If-Match`, `X-Forwarded-For`를 전달하고 `ETag`, `Retry-After`, `Cache-Control`을 변경하지 않아야 한다.
 
@@ -121,16 +129,18 @@ R2가 없으면 파일은 `DATA_DIR` 아래 `inv/{invitationId}/{photoId}/`에 �
 
 ## 보관
 
-`npm run job:retention` → `public.run_retention`.
+`npm run job:retention` → `public.run_retention` → 퍼지된 발행 초대장의 정적 페이지 내리기 큐(`unpublish`) → R2 prefix 삭제 → 삭제 안내 outbox 발송 → 예산 알림 발송.
+
+`npm run job:retention:dry-run`(또는 `RETENTION_DRY_RUN=true`)은 같은 SQL을 트랜잭션 안에서 돌리고 롤백한다. 무엇을 안내·퍼지·삭제할지 JSON으로만 출력하고 DB·저장소·발송은 건드리지 않는다. 운영에서 처음 켤 때 먼저 돌려 본다.
 
 - 안내 시각: 삭제 예정일 `purge_delay_days`(기본 30)에서 `purge_notice_lead_days`(기본 7)일 전. 이미 지났어도 한 번은 안내한 뒤 지운다.
 - 기본으로 사진·하객 응답·수신자·회수된 토큰만 지운다.
 - `purge_include_host_contact`, `purge_include_accounts`는 기본 `false`. 연락처·계좌를 지울지는 아직 정해지지 않았다.
-- 채널 기본값은 `dashboard`, `kakao_email`. 이메일은 `auth.users.email`이 있고 `KAKAO_EMAIL_WEBHOOK`이 있을 때만 보낸다. 카카오 계정은 이메일이 없을 수 있다.
+- 채널 기본값은 `dashboard`, `kakao_email`. 대시보드 배너(`host_notices`)는 항상 쌓인다. 이메일은 `auth.users.email`이 있고 `KAKAO_EMAIL_WEBHOOK`이 있을 때만 `WebhookNotifier`가 보낸다. 없으면 로그만 남기고 `skipped`. 카카오 계정은 이메일이 없을 수 있다. 실제 채널(이메일 발송 서비스·카카오 알림·인앱만)은 아직 정하지 않았다. 정해지면 `Notifier` 구현만 바꾼다.
 - 초안이 아닌 초대장의 소프트 삭제는 `hard_delete_after_hours`(기본 24) 뒤에 행을 지운다.
 - 초안만 가진 익명 사용자는 `anon_draft_ttl_days`(기본 30) 뒤에 지운다.
 
-Supabase에서는 대시보드의 `pg_cron`으로 하루에 한 번 호출한다. 03:00 KST = 18:00 UTC.
+`pg_cron`으로 SQL만 부르면 R2 객체 삭제, 정적 페이지 내리기 큐, 안내 발송이 빠진다. 운영에서는 `npm run job:retention` 또는 `JOBS_IN_PROCESS=true`를 쓴다. 아래는 노드 작업을 돌릴 수 없을 때의 임시 방법이다. 03:00 KST = 18:00 UTC.
 
 ```sql
 select cron.schedule(
@@ -144,7 +154,7 @@ select cron.schedule(
 
 ## 광고·지출
 
-`showAds = ads_enabled && !admin && plan === 'free'`. `ads_enabled` 기본값은 false라 광고 스크립트는 나가지 않는다. `plan`은 항상 `free`다. 결제는 없다. 전역 스위치는 `PATCH /v1/editor/settings` 이고 `app_metadata.role = 'admin'` 만 바꿀 수 있다.
+`showAds = ads_enabled && !admin && plan === 'free'`. 광고 자리만 있고 광고 스크립트는 이 서버에 없다. 이 서버의 모든 응답은 `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`다. 하객 `/i/*` CSP는 정적 호스트 헤더가 맡는다. `ads_enabled` 기본값은 false라 광고 스크립트는 나가지 않는다. `plan`은 항상 `free`다. 결제는 없다. 전역 스위치는 `PATCH /v1/editor/settings` 이고 `app_metadata.role = 'admin'` 만 바꿀 수 있다.
 
 ## 카카오 로그인
 
@@ -157,9 +167,9 @@ select cron.schedule(
 
 ## 정적 초대장
 
-발행·반영·발행 취소·삭제는 `static_rebuilds` 에 한 줄 남기고 응답에 `staticRebuild` 를 준다. 워커는 `STATIC_REBUILD_TOKEN` 으로 `GET /v1/rebuilds` 를 보고 공개 JSON 을 받아 `/i/{slug}/index.html` 을 다시 쓴 뒤 `POST /v1/rebuilds/ack` 한다. 하객 HTML 은 DB 를 읽지 않는다. 절차는 제작자 계약 8.1 이다.
+발행·반영·발행 취소·삭제는 `static_rebuilds` 에 한 줄 남기고 응답에 `staticRebuild` 를 준다. 워커는 `STATIC_REBUILD_TOKEN` 으로 `GET /v1/rebuilds` 를 보고 공개 JSON 을 받아 `/i/{slug}/index.html` 을 다시 쓴 뒤 `POST /v1/rebuilds/ack` 한다. 하객 HTML 은 DB 를 읽지 않는다. 절차는 제작자 계약 8.1 이다. 보관 작업이 퍼지한 발행 초대장은 공개 JSON 이 404 가 되므로 같은 큐에 `unpublish` 를 한 번 넣는다.
 
-`spend_cap_cents`가 null이면 막지 않는다. 값을 두면 월 추정 비용이 상한 이상일 때 초안 생성과 사진 서명이 `503 spend_cap`이다. RSVP는 막지 않는다. 50/80/100%에서 `budget_alerts`에 한 번씩 남긴다. 이 카운터는 클라우드 청구서를 대체하지 않는다. Supabase와 R2 결제 알림을 따로 켠다.
+`spend_cap_cents`가 null이면 막지 않는다. 값을 두면 월 추정 비용이 상한 이상일 때 초안 생성과 사진 서명이 `503 spend_cap`이다. RSVP는 막지 않는다. 50/80/100%에서 `budget_alerts`에 한 번씩 남기고, `npm run job:budget`(또는 서버 안 작업)이 `BUDGET_ALERT_WEBHOOK`으로 한 번 보낸다. 어드민은 `GET /v1/editor/admin/usage`로 이번 달 카운터·상한·알림 상태를 본다. 상한·단가는 SQL로 `private.app_settings`의 `spend_cap_cents`, `estimate_cents_per_mb`, `estimate_cents_per_draft`를 바꾼다. 이 카운터는 클라우드 청구서를 대체하지 않는다. Supabase와 R2 결제 알림을 따로 켠다.
 
 ## 테스트
 

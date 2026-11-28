@@ -22,6 +22,11 @@ export class InvitationsController {
     return this.service.updateAppSettings(claims(request), body);
   }
 
+  @Get('admin/usage')
+  adminUsage(@Req() request: AuthenticatedRequest) {
+    return this.service.adminUsage(claims(request));
+  }
+
   @Get('notices')
   notices(@Req() request: AuthenticatedRequest) {
     return this.service.notices(claims(request));

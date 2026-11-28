@@ -35,6 +35,7 @@ export class EditorService {
   }
   appSettings(claims: AuthClaims) { return editor.readAppSettings(this.deps, claims); }
   updateAppSettings(claims: AuthClaims, body: unknown) { return editor.updateAppSettings(this.deps, claims, body); }
+  adminUsage(claims: AuthClaims) { return editor.adminUsage(this.deps, claims); }
   rsvp(claims: AuthClaims, id: string) { return editor.rsvpDashboard(this.deps, claims, id); }
   addRecipients(claims: AuthClaims, id: string, body: unknown) { return editor.addRecipients(this.deps, claims, id, body); }
   renameRecipient(claims: AuthClaims, id: string, recipientId: string, body: unknown) {

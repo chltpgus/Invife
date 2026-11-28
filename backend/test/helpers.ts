@@ -93,10 +93,21 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     dataDir: process.env.DATA_DIR || '.data-test',
     turnstileSecret: '',
     turnstileHostname: '',
-    kakaoEmailWebhook: '',
     rebuildToken: '',
     r2: null,
     ...overrides,
+    notify: {
+      hostEmailWebhook: '',
+      budgetAlertWebhook: '',
+      ...overrides.notify,
+    },
+    jobs: {
+      inProcess: false,
+      retentionHourKst: 3,
+      retentionDryRun: false,
+      budgetIntervalMinutes: 15,
+      ...overrides.jobs,
+    },
     limits: {
       contextPerMinute: 60,
       publicPer10Min: 10,
@@ -106,6 +117,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
       draftsPerIpHour: 60,
       presignPerHour: 60,
       claimsPerHour: 10,
+      recipientWritesPerHour: 60,
       ...overrides.limits,
     },
   };
