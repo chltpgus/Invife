@@ -20,12 +20,14 @@ export function contentSecurityPolicy(
       /* 잘못된 URL 은 CSP 에 넣지 않는다 */
     }
   }
+  // next dev 의 HMR·소스맵은 eval 을 쓴다. 빌드 결과물에는 붙지 않는다.
+  const devEval = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
   return [
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",
-    "script-src 'self' 'unsafe-inline' https://dapi.kakao.com https://*.kakaocdn.net https://challenges.cloudflare.com",
+    `script-src 'self' 'unsafe-inline'${devEval} https://dapi.kakao.com https://*.kakaocdn.net https://challenges.cloudflare.com`,
     "style-src 'self' 'unsafe-inline'",
     `img-src ${images.join(' ')}`,
     `connect-src ${connect.join(' ')}`,

@@ -504,7 +504,10 @@
   box-shadow: 0 16px 48px rgba(31, 27, 22, 0.18);
   padding: 4px;
 }
-.ed-menu button {
+.ed-menu button,
+.ed-menu a {
+  display: flex;
+  align-items: center;
   min-height: 44px;
   border: 0;
   background: transparent;
@@ -1608,10 +1611,15 @@ html[data-motion='on'] .reveal.is-in > *:nth-child(4) {
   list-style: none;
 }
 .ed-invite {
+  position: relative;
   display: grid;
   grid-template-columns: 72px 1fr auto;
   gap: 12px;
   align-items: start;
+}
+.ed-invite .ed-menu {
+  top: 60px;
+  right: 16px;
 }
 .ed-cover-slot {
   aspect-ratio: 4 / 5;
@@ -1630,13 +1638,6 @@ html[data-motion='on'] .reveal.is-in > *:nth-child(4) {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--app-text2);
-}
-.ed-menu {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  grid-column: 1 / -1;
 }
 .ed-new {
   display: flex;
@@ -1689,6 +1690,7 @@ html[data-motion='on'] .reveal.is-in > *:nth-child(4) {
   list-style: none;
 }
 .ed-guest-list li {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

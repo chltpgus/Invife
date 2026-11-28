@@ -62,7 +62,7 @@ function StartBody({ samples }: { samples: Array<{ slug: string; label: string }
             ) : null}
             <div className="ed-samples" aria-label="테마 샘플">
               {(['ivory', 'sage', 'mist'] as const).map((theme) => (
-                <Link key={theme} href="/new/" className="ed-mini" aria-label={themeSample(theme).theme}>
+                <Link key={theme} href="/new/" className="ed-mini" data-theme={theme} aria-label={themeSample(theme).theme}>
                   <span className="ed-mini-scale">
                     <Cover invitation={themeSample(theme)} />
                   </span>
