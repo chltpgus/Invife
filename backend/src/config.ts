@@ -1,11 +1,18 @@
 export type Config = {
   port: number;
   databaseUrl: string;
+  /** HS256(레거시 JWT secret·공유 시크릿 서명 키) 검증용. 비우면 HS256 토큰은 거절한다. */
   jwtSecret: string;
+  /** Supabase 프로젝트 URL. 비대칭 서명 키(ES256·RS256) JWKS 를 여기서 찾는다. */
+  supabaseUrl: string;
+  /** 비우면 JWKS 를 쓰지 않는다. 기본 `${supabaseUrl}/auth/v1/.well-known/jwks.json` */
+  jwksUrl: string;
   linkSecret: string;
   publicBaseUrl: string;
   corsOrigins: string[];
   dataDir: string;
+  /** R2 가 없고 운영이 아닐 때만 GET /inv/... 로 DATA_DIR 사진을 준다 */
+  serveLocalMedia: boolean;
   turnstileSecret: string;
   turnstileHostname: string;
   notify: {
@@ -76,17 +83,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secretAccessKey = env.R2_SECRET_ACCESS_KEY ?? '';
   const bucket = env.R2_BUCKET ?? '';
   const r2Ready = Boolean(accountId && accessKeyId && secretAccessKey && bucket);
+  const port = num(env.PORT, 8787);
+  const supabaseUrl = trimSlash(env.SUPABASE_URL ?? '');
+  const production = env.NODE_ENV === 'production';
   return {
-    port: num(env.PORT, 8787),
+    port,
     databaseUrl: env.DATABASE_URL ?? '',
     jwtSecret: env.SUPABASE_JWT_SECRET ?? '',
+    supabaseUrl,
+    jwksUrl: env.SUPABASE_JWKS_URL || (supabaseUrl ? `${supabaseUrl}/auth/v1/.well-known/jwks.json` : ''),
     linkSecret: env.INVIFE_LINK_SECRET ?? '',
-    publicBaseUrl: trimSlash(env.INVIFE_PUBLIC_BASE_URL || 'http://localhost:8787'),
+    // 업로드 URL 이 PORT 를 따라가게 한다. 운영은 반드시 공개 주소를 넣는다.
+    publicBaseUrl: trimSlash(env.INVIFE_PUBLIC_BASE_URL || `http://localhost:${port}`),
     corsOrigins: (env.CORS_ORIGINS || 'http://localhost:3000')
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
     dataDir: env.DATA_DIR || '.data',
+    serveLocalMedia: !r2Ready && !production && (env.SERVE_LOCAL_MEDIA ?? 'true').trim().toLowerCase() !== 'false',
     turnstileSecret: env.TURNSTILE_SECRET_KEY ?? '',
     turnstileHostname: env.TURNSTILE_HOSTNAME ?? '',
     notify: {

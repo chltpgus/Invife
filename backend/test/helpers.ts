@@ -3,17 +3,13 @@ import pg from 'pg';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import type { Config } from '../src/config';
+import { adminConnection, testPg } from './pg-env';
 
 export const JWT_SECRET = 'test-jwt-secret-0123456789abcdef';
 export const LINK_SECRET = 'test-link-secret';
 
 export function adminPool(): pg.Pool {
-  return new pg.Pool({
-    host: '/var/run/postgresql',
-    user: 'ubuntu',
-    database: 'invife_test',
-    max: 4,
-  });
+  return new pg.Pool({ ...adminConnection(testPg()), max: 4 });
 }
 
 export function appPool(): pg.Pool {
@@ -87,10 +83,13 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     port: 8787,
     databaseUrl: process.env.DATABASE_URL ?? '',
     jwtSecret: JWT_SECRET,
+    supabaseUrl: '',
+    jwksUrl: '',
     linkSecret: LINK_SECRET,
     publicBaseUrl: 'http://localhost:8787',
     corsOrigins: ['http://localhost:3000'],
     dataDir: process.env.DATA_DIR || '.data-test',
+    serveLocalMedia: true,
     turnstileSecret: '',
     turnstileHostname: '',
     rebuildToken: '',
