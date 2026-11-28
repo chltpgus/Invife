@@ -15,7 +15,13 @@
     { "source": "/dashboard/:id/rsvp", "destination": "/dashboard/local/rsvp/index.html" },
     { "source": "/dashboard/:id/rsvp/", "destination": "/dashboard/local/rsvp/index.html" },
     { "source": "/dashboard/:id/settings", "destination": "/dashboard/local/settings/index.html" },
-    { "source": "/dashboard/:id/settings/", "destination": "/dashboard/local/settings/index.html" }
+    { "source": "/dashboard/:id/settings/", "destination": "/dashboard/local/settings/index.html" },
+    { "source": "/edit/:id/publish/index.txt", "destination": "/edit/local/publish/index.txt" },
+    { "source": "/edit/:id/published/index.txt", "destination": "/edit/local/published/index.txt" },
+    { "source": "/edit/:id/index.txt", "destination": "/edit/local/index.txt" },
+    { "source": "/dashboard/:id/guests/index.txt", "destination": "/dashboard/local/guests/index.txt" },
+    { "source": "/dashboard/:id/rsvp/index.txt", "destination": "/dashboard/local/rsvp/index.txt" },
+    { "source": "/dashboard/:id/settings/index.txt", "destination": "/dashboard/local/settings/index.txt" }
   ],
   "headers": [
     {

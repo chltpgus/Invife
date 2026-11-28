@@ -52,7 +52,6 @@ function PublishedBody({ routeId }: { routeId: string }) {
       <div className="ed-page ed-share">
         <p className="ed-done"><CheckCircle size={28} /> 청첩장이 완성됐어요</p>
         <p className="ed-link-line">{inviteUrl}</p>
-        <p className="ed-caption">같은 주소를 서버가 다시 만들어요. 이 화면은 HTML을 굽지 않고, 하객 페이지에는 이름과 토큰을 넣지 않아요.</p>
         <article className="ed-og" aria-label="카톡에서 이렇게 보여요">
           {imageOk ? <img src={absoluteUrl(`/og/${invitation.slug}.jpg`)} alt="" onError={() => setImageOk(false)} /> : null}
           <div>

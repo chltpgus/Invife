@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MemoryStore } from '@/rsvp/client';
 import { createFixtureRsvpClient } from '@/rsvp/fixture-client';
 
@@ -20,6 +20,16 @@ describe('샘플 RSVP', () => {
     expect(personal.ok && personal.context.response).toBeNull();
     const missing = await client.context({ slug: 'minjun-seoyeon', token: 'nope' });
     expect(missing).toEqual({ ok: false, code: 'not_found' });
+  });
+
+  it('개인 링크 응답은 새로고침(새 클라이언트) 뒤에도 남는다', async () => {
+    const store = memory();
+    const now = () => new Date('2027-01-01T00:00:00.000Z');
+    await createFixtureRsvpClient(store, now).submit({ slug: 'minjun-seoyeon', channel: 'personal', token: 'jihun', name: '김지훈', attending: true, companions: 1 });
+    vi.resetModules();
+    const { createFixtureRsvpClient: reload } = await import('@/rsvp/fixture-client');
+    const reopened = await reload(store, now).context({ slug: 'minjun-seoyeon', token: 'jihun' });
+    expect(reopened.ok && reopened.context.response).toMatchObject({ attending: true, companions: 1 });
   });
 
   it('폐기된 토큰은 이름과 기존 응답을 주지 않는다', async () => {

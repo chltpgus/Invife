@@ -15,9 +15,11 @@ export const env = {
   dataSource: process.env.NEXT_PUBLIC_DATA_SOURCE === 'api' ? 'api' : 'fixture',
 } as const;
 
+/** NEXT_PUBLIC_SITE_URL 이 없으면 브라우저에서는 지금 연 주소를 쓴다. 공유 링크가 localhost:3000 으로 굳지 않게 한다. */
 export function absoluteUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  return `${env.siteUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  const origin = !process.env.NEXT_PUBLIC_SITE_URL && typeof window !== 'undefined' ? window.location.origin : env.siteUrl;
+  return `${origin}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 /** 사진 src 는 R2 상대 키다. 베이스가 없으면 사이트의 `/` 아래로 붙인다. */

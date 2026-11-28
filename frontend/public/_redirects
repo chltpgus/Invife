@@ -15,3 +15,10 @@
 /dashboard/:id/rsvp/     /dashboard/local/rsvp/index.html 200
 /dashboard/:id/settings  /dashboard/local/settings/index.html 200
 /dashboard/:id/settings/ /dashboard/local/settings/index.html 200
+# 클라이언트 이동의 RSC 페이로드(index.txt)도 같은 셸로 보낸다.
+/edit/:id/publish/index.txt      /edit/local/publish/index.txt 200
+/edit/:id/published/index.txt    /edit/local/published/index.txt 200
+/edit/:id/index.txt              /edit/local/index.txt 200
+/dashboard/:id/guests/index.txt  /dashboard/local/guests/index.txt 200
+/dashboard/:id/rsvp/index.txt    /dashboard/local/rsvp/index.txt 200
+/dashboard/:id/settings/index.txt /dashboard/local/settings/index.txt 200

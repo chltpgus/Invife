@@ -33,6 +33,12 @@ describe('호스트 설정', () => {
       '/dashboard/:id/rsvp/',
       '/dashboard/:id/settings',
       '/dashboard/:id/settings/',
+      '/edit/:id/publish/index.txt',
+      '/edit/:id/published/index.txt',
+      '/edit/:id/index.txt',
+      '/dashboard/:id/guests/index.txt',
+      '/dashboard/:id/rsvp/index.txt',
+      '/dashboard/:id/settings/index.txt',
     ]);
     const shared = vercel.headers[0]?.headers ?? [];
     expect(shared).toEqual([

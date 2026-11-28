@@ -248,10 +248,10 @@ export function fieldIssues(draft: EditorDraft, now: Date): FieldIssue[] {
   pushName(issues, 'groom-name', invitation.groom.name, '신랑 이름을 입력해 주세요');
   pushName(issues, 'bride-name', invitation.bride.name, '신부 이름을 입력해 주세요');
   if (!invitation.groom.givenName.trim()) {
-    issues.push({ id: 'groom.givenName', section: 'cover', message: '서명에 쓸 이름을 확인해 주세요', publish: true });
+    issues.push({ id: 'groom.givenName', section: 'cover', message: '신랑 서명 이름을 확인해 주세요', publish: true });
   }
   if (!invitation.bride.givenName.trim()) {
-    issues.push({ id: 'bride.givenName', section: 'cover', message: '서명에 쓸 이름을 확인해 주세요', publish: true });
+    issues.push({ id: 'bride.givenName', section: 'cover', message: '신부 서명 이름을 확인해 주세요', publish: true });
   }
   const dateMessage = dateIssue(invitation.ceremony.date, now);
   if (dateMessage) issues.push({ id: 'ceremony-date', section: 'cover', message: dateMessage, publish: true });

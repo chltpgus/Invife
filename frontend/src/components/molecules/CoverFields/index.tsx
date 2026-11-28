@@ -23,7 +23,7 @@ const CoverFields = ({ draft, issues, reveal, onChange }: CoverFieldsProps) => {
         <input id="bride-name" value={invitation.bride.name} maxLength={10} aria-invalid={Boolean(brideError)} aria-describedby={describedBy(brideError, 'bride-name')} onChange={(event) => onChange(setCoupleName(draft, 'bride', event.target.value))} />
       </Field>
       <div className="ed-row">
-        <Field id="groom.givenName" label="서명에 쓸 이름" required error={issueText(issues, 'groom.givenName', reveal)} hint="인사말 아래에 들어가요">
+        <Field id="groom.givenName" label="신랑 서명 이름" required error={issueText(issues, 'groom.givenName', reveal)} hint="인사말 아래에 들어가요">
           <input id="groom.givenName" value={invitation.groom.givenName} maxLength={10} aria-invalid={Boolean(issueText(issues, 'groom.givenName', reveal))} onChange={(event) => onChange({ ...draft, invitation: { ...invitation, groom: { ...invitation.groom, givenName: event.target.value } } })} />
           <GivenSuggestion name={invitation.groom.name} givenName={invitation.groom.givenName} onUse={(givenName) => onChange({ ...draft, invitation: { ...invitation, groom: { ...invitation.groom, givenName } } })} />
         </Field>
