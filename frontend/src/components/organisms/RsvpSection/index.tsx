@@ -1,9 +1,10 @@
 'use client';
-import Check from '@/components/atoms/svg/Check';
 import Alert from '@/components/atoms/svg/Alert';
+import Check from '@/components/atoms/svg/Check';
 import Minus from '@/components/atoms/svg/Minus';
 import Plus from '@/components/atoms/svg/Plus';
 import Spinner from '@/components/atoms/svg/Spinner';
+import Turnstile from '@/components/molecules/Turnstile';
 import { useRsvpContext, useSubmitRsvp } from '@/domain/rsvp/query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { eyebrows } from '@/content/copy';
@@ -422,54 +423,6 @@ function bannerText(phase: Extract<RsvpPhase, { name: 'form' }>): string {
   if (phase.banner === 'turnstile') return '확인을 다시 해 주세요.';
   if (phase.banner === 'validation') return '입력한 내용을 확인해 주세요.';
   return '전달하지 못했어요. 입력한 내용은 그대로 있어요.';
-}
-
-function Turnstile({ siteKey, onToken, error }: { siteKey: string; onToken: (token: string) => void; error: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const holder = ref.current;
-    if (!holder) return;
-    let cancelled = false;
-    let widgetId: string | undefined;
-    let script: HTMLScriptElement | undefined;
-    const render = () => {
-      if (cancelled || !window.turnstile || !ref.current || widgetId) return;
-      widgetId = window.turnstile.render(ref.current, { sitekey: siteKey, callback: onToken });
-    };
-    if (window.turnstile) render();
-    else {
-      script = document.createElement('script');
-      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.async = true;
-      script.onload = render;
-      document.body.appendChild(script);
-    }
-    return () => {
-      cancelled = true;
-      if (widgetId) window.turnstile?.remove(widgetId);
-      script?.remove();
-    };
-  }, [onToken, siteKey]);
-  return (
-    <div className="turnstile-slot">
-      <div ref={ref} />
-      {error ? (
-        <p className="field-error" role="alert">
-          <Alert size={16} />
-          확인을 완료해 주세요
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (element: HTMLElement, options: { sitekey: string; callback: (token: string) => void }) => string;
-      remove: (widgetId: string) => void;
-    };
-  }
 }
 
 export default RsvpSection;

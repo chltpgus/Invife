@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { alreadyLinkedMessage, callbackAlreadyLinked } from '@/editor/contract';
+import { alreadyLinkedMessage, callbackAlreadyLinked, type AnonymousSignInResult } from '@/editor/contract';
 import { env } from '@/env';
 
 let supabase: SupabaseClient | null = null;
@@ -13,7 +13,10 @@ function supabaseClient(): SupabaseClient | null {
   return supabase;
 }
 
-/** api 모드에서만 익명 세션 access_token. 없거나 만료면 Supabase가 갱신하거나 새로 로그인한다. */
+/**
+ * api 모드에서만 익명 세션 access_token. 만료면 Supabase가 갱신한다.
+ * 세션이 없을 때 사이트 키가 없으면 여기서 익명 로그인하고, 키가 있으면 캡차 토큰이 필요하니 `signInAnonymous`에 맡기고 null 을 준다.
+ */
 export async function accessToken(): Promise<string | null> {
   const client = supabaseClient();
   if (!client) return null;
@@ -22,6 +25,7 @@ export async function accessToken(): Promise<string | null> {
       .getSession()
       .then(async (existing) => {
         if (existing.data.session?.access_token) return existing.data.session.access_token;
+        if (env.turnstileSiteKey) return null;
         const signed = await client.auth.signInAnonymously();
         if (signed.error || !signed.data.session) throw new Error('anonymous sign-in failed');
         return signed.data.session.access_token;
@@ -31,6 +35,16 @@ export async function accessToken(): Promise<string | null> {
       });
   }
   return signingIn;
+}
+
+/** 세션이 있으면 그대로 두고 토큰을 쓰지 않는다. 없으면 `captchaToken`(단회용)을 실어 익명 로그인한다. */
+export async function signInAnonymous(captchaToken?: string): Promise<AnonymousSignInResult> {
+  const client = supabaseClient();
+  if (!client) return { ok: false, code: 'failed' };
+  if ((await client.auth.getSession()).data.session) return { ok: true };
+  const signed = await client.auth.signInAnonymously(captchaToken ? { options: { captchaToken } } : undefined);
+  if (!signed.error) return { ok: true };
+  return { ok: false, code: signed.error.code === 'captcha_failed' ? 'captcha_failed' : 'failed' };
 }
 
 export type KakaoAuthResult =

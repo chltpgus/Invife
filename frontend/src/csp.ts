@@ -1,17 +1,21 @@
 import { env } from '@/env';
 
-/** 페이지 메타와 호스트 헤더가 같이 쓰는 CSP. API·R2 출처는 있을 때만 붙인다. */
+/** 페이지 메타와 호스트 헤더가 같이 쓰는 CSP. API·R2·Supabase 출처는 있을 때만 붙인다. */
 export function contentSecurityPolicy(
-  extra: { apiBaseUrl?: string; r2BaseUrl?: string } = { apiBaseUrl: env.apiBaseUrl, r2BaseUrl: env.r2BaseUrl },
+  extra: { apiBaseUrl?: string; r2BaseUrl?: string; supabaseUrl?: string } = {
+    apiBaseUrl: env.apiBaseUrl,
+    r2BaseUrl: env.r2BaseUrl,
+    supabaseUrl: env.supabaseUrl,
+  },
 ): string {
   const connect = ["'self'", 'https://dapi.kakao.com', 'https://*.kakao.com', 'https://*.daumcdn.net', 'https://kauth.kakao.com', 'https://kapi.kakao.com'];
   const images = ["'self'", 'data:', 'blob:', 'https://*.daumcdn.net', 'https://*.kakaocdn.net', 'https://dapi.kakao.com'];
-  for (const value of [extra.apiBaseUrl, extra.r2BaseUrl]) {
+  for (const [value, withImages] of [[extra.apiBaseUrl, true], [extra.r2BaseUrl, true], [extra.supabaseUrl, false]] as const) {
     if (!value) continue;
     try {
       const origin = new URL(value).origin;
       connect.push(origin);
-      images.push(origin);
+      if (withImages) images.push(origin);
     } catch {
       /* 잘못된 URL 은 CSP 에 넣지 않는다 */
     }
