@@ -75,13 +75,13 @@ function PublishedBody({ routeId }: { routeId: string }) {
           )}
         </div>
         <div className="ed-share-gap" />
-        <AdSlot />
         <section className="ed-stack">
           <h2 className="ed-title">다음 할 일</h2>
           <Link className="ed-card" href={`/dashboard/${id}/guests/`}>받는 사람별 링크 만들기 (선택)</Link>
           <Link className="ed-card" href={`/dashboard/${id}/rsvp/`}>응답 보기</Link>
           <Link className="ed-card" href={`/edit/${id}/`}>계속 고치기</Link>
         </section>
+        <AdSlot />
       </div>
     </main>
   );

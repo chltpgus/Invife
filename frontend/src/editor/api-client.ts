@@ -43,6 +43,7 @@ export function createApiEditorClient(): EditorClient {
         path: { id: invitationId },
         body,
       });
+      if (response.status === 429 || response.status === 503) return { ok: false, message: '잠시 후 다시 시도해 주세요' };
       if (response.status >= 400 || !response.data.photoId) return { ok: false, message: '사진을 올리지 못했어요' };
       const loaded = await http.get<EditorDomain.InvitationBody.Res>('/v1/editor/invitations/{id}', { path: { id: invitationId } });
       if (loaded.status >= 400 || !loaded.data.invitation) return { ok: false, message: '사진을 올리지 못했어요' };

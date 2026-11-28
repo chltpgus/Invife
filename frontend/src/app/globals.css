@@ -1715,6 +1715,19 @@ html[data-motion='on'] .reveal.is-in > *:nth-child(4) {
 .ed-share-gap {
   height: 80px;
 }
+.ed-ad {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 32px;
+  border-top: 1px solid var(--app-line);
+  padding-top: 16px;
+}
+.ed-ad-box {
+  min-height: 100px;
+  border: 1px dashed var(--app-line);
+  border-radius: 8px;
+}
 .ed-btn-danger,
 .ed-btn-danger-line {
   height: 48px;

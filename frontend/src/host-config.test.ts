@@ -44,4 +44,10 @@ describe('호스트 설정', () => {
     expect(policy).toContain('https://*.kakaocdn.net');
     expect(policy).not.toContain('t1.kakaocdn.net');
   });
+
+  it('하객 CSP 는 광고 스크립트 출처를 허용하지 않는다', () => {
+    const scripts = policy.split('; ').filter((directive) => /^(script|frame)-src /.test(directive)).join(' ');
+    // 애드핏은 t1.daumcdn.net, 애드센스는 googlesyndication·doubleclick 에서 스크립트와 프레임을 받는다.
+    for (const host of ['daumcdn.net', 'googlesyndication.com', 'doubleclick.net']) expect(scripts).not.toContain(host);
+  });
 });
