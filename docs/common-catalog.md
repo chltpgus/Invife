@@ -12,7 +12,7 @@ rg -n "PHOTO_LIMIT|COMPANION_MAX|themeChoices|formatLongDate|HttpError" frontend
 |---|---|
 | `frontend/src/api/createInstance.ts`, `clientInstance.ts` | HTTP 클라이언트. `axios`는 여기서만 가져온다 |
 | `frontend/src/api/instance/utils.ts` | 쿼리 문자열, 경로 파라미터, `Retry-After` |
-| `frontend/src/api/auth.ts` | 에디터 요청에 쓰는 세션 토큰 |
+| `frontend/src/api/auth.ts` | 에디터 요청에 쓰는 세션 토큰, `signInAnonymous(captchaToken?)`(Turnstile 토큰을 실은 Supabase 익명 로그인) |
 | `frontend/src/domain/<도메인>/{api.type,queryKey,query}.ts` | 도메인 타입, 쿼리 키, `useXxx` 훅 |
 | `frontend/src/domain/types.ts` | 초대장·하객·RSVP 공유 타입 |
 | `frontend/src/domain/editor/index.ts` | `PHOTO_LIMIT`(10), `PHOTO_MAX_BYTES`, `GREETING_MAX`, `NAME_MAX`, 자동 저장 간격, 초점·크롭 기본값 |
@@ -22,8 +22,13 @@ rg -n "PHOTO_LIMIT|COMPANION_MAX|themeChoices|formatLongDate|HttpError" frontend
 | `frontend/src/domain/visibility.ts` | 섹션 노출, 혼주 표기, 연락처·계좌 나눔 |
 | `frontend/src/editor/themes.ts` | 테마 3종, 샘플 초대장, 인사말 예시, 은행 목록 |
 | `frontend/src/content/copy.ts` | 하객 화면 영문 키커. 그 외 사용자 문구는 한국어 |
+| `frontend/src/content/legal.ts` | 약관·개인정보처리방침 제목과 본문, 로그인 동의 안내 문구 |
 | `frontend/src/maps/deeplinks.ts` | 지도 앱 딥링크 |
 | `frontend/src/components/{atoms,molecules,organisms}/` | 공유 컴포넌트. 새 UI는 여기 기존 폴더를 먼저 찾는다 |
+| `frontend/src/domain/session/query.ts` | `useEditorSession`, `useSignInAnonymous`, 카카오 로그인·연결, 초안 옮기기 훅 |
+| `frontend/src/components/molecules/Turnstile` | Turnstile 위젯. 스크립트를 받아 그리고 `onToken` 으로 단회용 토큰을 준다 |
+| `frontend/src/components/molecules/PostcodeSearch` | 카카오 우편번호 주소 검색. 열 때만 스크립트를 받고, 고른 도로명(없으면 지번)을 `onSelect` 로 준다 |
+| `frontend/src/components/molecules/LegalNotice`, `organisms/LegalScreen` | 로그인 동의 안내 한 줄, 약관·개인정보처리방침 화면 |
 | `frontend/src/components/molecules/editorForm/shared.tsx` | 에디터 폼 공통 조각 |
 
 ## 백엔드
