@@ -565,6 +565,13 @@
   border-radius: 12px;
   box-shadow: 0 16px 48px rgba(31, 27, 22, 0.18);
 }
+.ed-postcode {
+  height: min(460px, 60svh);
+  margin-bottom: 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  overflow: hidden;
+}
 .ed-sheet h2,
 .ed-dialog h2 {
   margin: 0 0 12px;

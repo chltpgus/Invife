@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { splitAddress } from '@/domain/editor';
 import Field, { describedBy } from '@/components/atoms/Field';
 import Sheet from '@/components/molecules/Sheet';
+import PostcodeSearch from '@/components/molecules/PostcodeSearch';
 import { issueText, setAddress, setTransport, TransportField, type FormBag } from '@/components/molecules/editorForm/shared';
 
 type DirectionFieldsProps = FormBag;
@@ -17,7 +18,7 @@ const DirectionFields = ({ draft, issues, reveal, onChange }: DirectionFieldsPro
   const transport = draft.invitation.transport ?? {};
   return (
     <>
-      <Field id="address" label="주소" required error={error} hint="좌표 변환은 주소 검색 API가 연결되면 지도에 표시돼요. 지금은 주소만 초대장에 나와요.">
+      <Field id="address" label="주소" required error={error} hint="지도 좌표 변환은 아직 연결 전이라, 지금은 주소만 초대장에 나와요.">
         <input id="address" readOnly value={address.road} aria-invalid={Boolean(error)} aria-describedby={describedBy(error, 'address')} onClick={() => setOpen(true)} />
       </Field>
       <button type="button" className="ed-btn-secondary" onClick={() => setOpen(true)}>주소 검색</button>
@@ -31,7 +32,8 @@ const DirectionFields = ({ draft, issues, reveal, onChange }: DirectionFieldsPro
       <p className="ed-hint">교통 안내를 모두 비우면 그 블록은 숨겨져요.</p>
       {open ? (
         <Sheet title="주소 검색" onClose={() => setOpen(false)}>
-          <Field id="address-query" label="도로명 주소">
+          <PostcodeSearch onSelect={(road) => { onChange(setAddress(draft, road, address.detail)); setQuery(road); setOpen(false); }} />
+          <Field id="address-query" label="직접 입력">
             <input id="address-query" value={query} onChange={(event) => setQuery(event.target.value)} />
           </Field>
           <p className="ed-hint">지도에서 위치를 찾지 못해도 주소는 그대로 초대장에 보여요.</p>

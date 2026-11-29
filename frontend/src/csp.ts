@@ -32,6 +32,7 @@ export function contentSecurityPolicy(
     `img-src ${images.join(' ')}`,
     `connect-src ${connect.join(' ')}`,
     "font-src 'self'",
-    'frame-src https://challenges.cloudflare.com',
+    // 주소 검색(우편번호 서비스) 화면. 스크립트는 위 *.kakaocdn.net 에서 받는다. 스킴을 빼면 https 페이지는 https 만, http 로컬은 그 스킴을 따른다(서비스가 페이지 스킴으로 프레임을 연다).
+    'frame-src https://challenges.cloudflare.com postcode.map.kakao.com',
   ].join('; ');
 }

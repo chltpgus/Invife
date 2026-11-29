@@ -1,7 +1,7 @@
 'use client';
 
 import { pad2 } from '@/domain/dates';
-import { givenNameFromFull, joinAddress, parentOf, type EditorDraft, type FieldIssue } from '@/domain/editor';
+import { givenNameFromFull, joinAddress, parentOf, splitAddress, type EditorDraft, type FieldIssue } from '@/domain/editor';
 import type { Account, Parent, Side } from '@/domain/types';
 import Field from '@/components/atoms/Field';
 
@@ -67,8 +67,11 @@ export function parentPhones(draft: EditorDraft): Array<{ id: string; label: str
   });
 }
 
+/** 도로명이 바뀌면 예전 좌표를 버린다. 남겨 두면 지도가 이전 장소를 가리킨다. */
 export function setAddress(draft: EditorDraft, road: string, detail: string): EditorDraft {
-  return { ...draft, invitation: { ...draft.invitation, ceremony: { ...draft.invitation.ceremony, address: joinAddress(road, detail) } } };
+  const { lat, lng, ...ceremony } = draft.invitation.ceremony;
+  const kept = splitAddress(ceremony.address).road.trim() === road.trim() ? { lat, lng } : {};
+  return { ...draft, invitation: { ...draft.invitation, ceremony: { ...ceremony, ...kept, address: joinAddress(road, detail) } } };
 }
 
 export function setTransport(draft: EditorDraft, key: 'parking' | 'subway' | 'bus' | 'other', value: string): EditorDraft {
